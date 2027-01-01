@@ -119,13 +119,18 @@ type Row = Record<string, string | number | null>;
 function readTable(db: DatabaseSync, name: string, type: string): Table {
   const all = (sql: string, ...values: string[]) =>
     db.prepare(sql).all(...values) as Row[];
-  const columns = all(
+  const found = all(
     "SELECT * FROM pragma_table_xinfo(?) WHERE hidden <> 1",
     name,
-  ).map((column) => ({
+  );
+  const hasOneKey = found.filter(({ pk }) => Number(pk) > 0).length === 1;
+  // INTEGER PRIMARY KEY は行の番号そのもので、notnull が 0 でも NULL は入らない
+  const isRowId = ({ pk, type }: Row) =>
+    hasOneKey && Number(pk) > 0 && String(type).toUpperCase() === "INTEGER";
+  const columns = found.map((column) => ({
     name: String(column.name),
     type: String(column.type),
-    nullable: !column.notnull,
+    nullable: !column.notnull && !isRowId(column),
     primaryKey: Number(column.pk),
     default: column.dflt_value === null ? null : String(column.dflt_value),
   }));

@@ -203,7 +203,7 @@ describe("SQLite の構造", () => {
     expect(tables[0]).toMatchObject({
       schema: null,
       columns: [
-        { name: "id", type: "INTEGER", primaryKey: 1 },
+        { name: "id", type: "INTEGER", nullable: false, primaryKey: 1 },
         { name: "name", nullable: false, primaryKey: 0, default: null },
         { name: "note", nullable: true, default: "'none'" },
       ],

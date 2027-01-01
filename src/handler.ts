@@ -29,6 +29,13 @@ function contentPolicy({ pane }: WebFiles): string {
   ].join("; ");
 }
 
+/**
+ * ダウンロードを始めるだけのページ。
+ * tako の枠から始まった移動は、新しいタブでもダウンロードにならないので、このページから始める。
+ */
+const exportPage = (ticket: string) =>
+  `<!doctype html><title>CSV</title><meta http-equiv="refresh" content="0;url=/file/${ticket}"><p>result.csv</p>`;
+
 async function readBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -114,7 +121,12 @@ export function createHandler({
       send("text/javascript", web.mermaid);
       return;
     }
-    if (area === "export") {
+    if (area === "export" && /^[\w-]+$/.test(action)) {
+      response.setHeader("content-security-policy", "default-src 'none'");
+      send("text/html", exportPage(action));
+      return;
+    }
+    if (area === "file") {
       const csv = await api.exportCsv(action, closed(response));
       response.setHeader(
         "content-disposition",

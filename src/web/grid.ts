@@ -1,19 +1,16 @@
 import type { Cell, ResultColumn, View } from "../messages.js";
-import { isNumber, showCell } from "./cell.js";
+import { showCell } from "./cell.js";
 import { element } from "./dom.js";
+import { GridBody, type Position, ROW_HEIGHT } from "./grid-body.js";
 import { createHead } from "./grid-head.js";
 import { messages } from "./language.js";
 
-export const ROW_HEIGHT = 28;
 /** 見えている範囲の外に、余分に置く行の数。 */
 const MARGIN = 10;
 const MIN_WIDTH = 48;
 const MAX_WIDTH = 320;
 
-export interface Position {
-  row: number;
-  column: number;
-}
+export type { Position };
 
 export interface GridEvents {
   onSort: (sort: View["sort"]) => void;
@@ -29,7 +26,7 @@ export interface GridEvents {
 /** 結果の表。見えている行だけを置くので、行が多くても重くならない。 */
 export class Grid {
   readonly element = element("div", { className: "grid" });
-  readonly #body = element("div", { className: "grid-body" });
+  readonly #body = new GridBody();
   #head = element("div");
   columns: ResultColumn[] = [];
   rows: Cell[][] = [];
@@ -42,15 +39,15 @@ export class Grid {
     this.element.tabIndex = 0;
     this.element.setAttribute("role", "grid");
     this.element.setAttribute("aria-label", messages.result);
-    this.element.append(this.#head, this.#body);
+    this.element.append(this.#head, this.#body.element);
     this.element.addEventListener("scroll", () => this.#request());
     this.element.addEventListener("keydown", (event) => this.#key(event));
-    this.#body.addEventListener("click", ({ target }) => {
-      const position = this.#find(target);
+    this.#body.element.addEventListener("click", ({ target }) => {
+      const position = this.#body.locate(target);
       if (position) this.select(position);
     });
-    this.#body.addEventListener("dblclick", ({ target }) => {
-      const position = this.#find(target);
+    this.#body.element.addEventListener("dblclick", ({ target }) => {
+      const position = this.#body.locate(target);
       if (position) events.onOpen(position);
     });
     new ResizeObserver(() => this.#request()).observe(this.element);
@@ -70,12 +67,19 @@ export class Grid {
         const longest = Math.max(name.length + 3, ...lengths);
         return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, longest * 8 + 20));
       });
-    if (isSame && this.#head.contains(document.activeElement)) {
+    const { activeElement } = document;
+    const isInHead = this.#head.contains(activeElement);
+    if (isSame && isInHead && activeElement instanceof HTMLInputElement) {
       // 絞り込みの欄に打っている間は、欄を作り直さない
       this.#measure();
       return;
     }
+    const buttons: (Element | null)[] = [
+      ...this.#head.querySelectorAll("button"),
+    ];
+    const focused = isInHead ? buttons.indexOf(activeElement) : -1;
     this.#drawHead(view);
+    this.#head.querySelectorAll("button")[focused]?.focus();
   }
 
   #drawHead(view: View): void {
@@ -117,10 +121,10 @@ export class Grid {
   /** 行を入れ替える。keep なら、見ている位置と選んだ値を保つ。 */
   setRows(rows: Cell[][], keep = false): void {
     this.rows = rows;
-    this.#body.style.height = `${rows.length * ROW_HEIGHT}px`;
     this.element.setAttribute("aria-rowcount", String(rows.length));
     this.#measure();
     if (!keep) {
+      this.#body.clear();
       this.element.scrollTop = 0;
       this.select(null);
     }
@@ -139,42 +143,9 @@ export class Grid {
       this.rows.length,
       Math.ceil((scrollTop + clientHeight) / ROW_HEIGHT) + MARGIN,
     );
-    const shown: HTMLElement[] = [];
-    for (let row = first; row < last; row += 1) shown.push(this.#row(row));
-    this.#body.replaceChildren(...shown);
+    this.#body.draw(first, last, this.rows, this.columns);
+    this.#body.mark(this.selected);
     if (last > this.rows.length - MARGIN * 2) this.events.onMore();
-  }
-
-  #row(row: number): HTMLElement {
-    const line = element("div", { className: "grid-row" });
-    line.setAttribute("role", "row");
-    line.setAttribute("aria-rowindex", String(row + 1));
-    line.style.top = `${row * ROW_HEIGHT}px`;
-    const number = element(
-      "div",
-      { className: "grid-number" },
-      (row + 1).toLocaleString(),
-    );
-    number.setAttribute("role", "rowheader");
-    line.append(number);
-    (this.rows[row] ?? []).forEach((cell, column) => {
-      const box = element("div", { className: "grid-cell" }, showCell(cell));
-      box.setAttribute("role", "gridcell");
-      box.id = `cell-${row}-${column}`;
-      if (isNumber(cell, this.columns[column]?.type ?? ""))
-        box.classList.add("number");
-      const isSelected =
-        this.selected?.row === row && this.selected.column === column;
-      box.setAttribute("aria-selected", String(isSelected));
-      line.append(box);
-    });
-    return line;
-  }
-
-  #find(target: EventTarget | null): Position | null {
-    const id = (target as Element | null)?.closest?.(".grid-cell")?.id;
-    const [, row, column] = id?.split("-").map(Number) ?? [];
-    return row === undefined || column === undefined ? null : { row, column };
   }
 
   select(position: Position | null): void {
@@ -217,9 +188,9 @@ export class Grid {
         ? this.element
         : ((this.#head.children[column + 1] as HTMLElement) ?? null);
     this.reveal({ row, column: column ?? 0 });
+    this.#body.point(row);
     this.draw();
-    const cell = document.getElementById(`cell-${row}-${column ?? 0}`);
-    return column === null ? (cell?.parentElement ?? null) : cell;
+    return this.#body.find(row, column);
   }
 
   #key(event: KeyboardEvent): void {

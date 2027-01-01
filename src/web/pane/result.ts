@@ -1,20 +1,13 @@
-import type { Cell, Rows, Source, View } from "../../messages.js";
+import type { Cell, Rows, View } from "../../messages.js";
 import { cellText } from "../cell.js";
 import { button, copyText, element } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
 import { isAbort, readRows, reasonOf, request } from "./request.js";
+import { exportCsv, type ResultSource, readFull } from "./source.js";
 import { ValuePanel } from "./value.js";
 
 const PAGE = 200;
-
-export interface ResultSource {
-  connection: string;
-  source: Source;
-  /** 行を 1 つに決める列。 */
-  key: string[];
-  record: boolean;
-}
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
 export class ResultPanel {
@@ -197,20 +190,11 @@ export class ResultPanel {
           : messages.rows(length, this.#more);
   }
 
-  /** 一覧で切った値は、その行だけを読み直す。 */
   async #full({ row, column }: Position): Promise<Cell> {
     const cell = this.grid.rows[row]?.[column] ?? null;
-    if (!this.#source || cell === null || typeof cell !== "object") return cell;
-    const { connection, source } = this.#source;
-    const { rows } = await readRows({
-      connection,
-      source,
-      view: this.#view,
-      offset: row,
-      limit: 1,
-      full: true,
-    });
-    return rows[0]?.[column] ?? null;
+    return this.#source
+      ? readFull(this.#source, this.#view, { row, column }, cell)
+      : cell;
   }
 
   async #open(position: Position): Promise<void> {
@@ -234,21 +218,10 @@ export class ResultPanel {
     }
   }
 
-  /** tako の枠はダウンロードを許さないので、新しいタブで受け取る。 */
   async #export(): Promise<void> {
     if (!this.#source) return;
-    const { connection, source } = this.#source;
     try {
-      const { ticket } = await request<{ ticket: string }>("export", {
-        connection,
-        source,
-        view: this.#view,
-      });
-      const link = element("a");
-      link.href = `/export/${ticket}`;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.click();
+      await exportCsv(this.#source, this.#view);
     } catch (error) {
       this.#status.textContent = reasonOf(error);
     }

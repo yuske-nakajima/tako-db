@@ -62,6 +62,8 @@ async function open(app: App, target: Target): Promise<HTMLElement | null> {
   );
 }
 
+let clear: (() => void) | undefined;
+
 export async function point(
   app: App,
   { target: text, kind, style, message }: TakoPointRequest,
@@ -69,8 +71,11 @@ export async function point(
   const target = parseTarget(text);
   const found = target && (await open(app, target));
   if (!found) return false;
-  found.scrollIntoView({ block: "nearest" });
-  if (kind === "highlight") showTakoHighlight(found, { style, message });
+  clear?.();
+  clear = undefined;
+  if (kind === "highlight")
+    clear = showTakoHighlight(found, { style, message });
+  else found.scrollIntoView({ block: "nearest" });
   return true;
 }
 

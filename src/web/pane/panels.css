@@ -5,12 +5,14 @@
   min-height: 0;
 }
 
-.result {
-  border-top: 1px solid var(--tako-color-border);
+.query {
+  overflow: auto;
 }
 
-#content > .result {
-  border-top: 0;
+.query > .result {
+  flex-shrink: 0;
+  border-top: 1px solid var(--tako-color-border);
+  min-height: 200px;
 }
 
 .result .grid {

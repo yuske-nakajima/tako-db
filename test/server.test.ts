@@ -146,10 +146,13 @@ describe("読み取り", () => {
         view: {},
       })
     ).json();
-    const response = await fetch(`${origin}/export/${ticket}`);
+    const page = await fetch(`${origin}/export/${ticket}`);
+    expect(await page.text()).toContain(`url=/file/${ticket}"`);
+    const response = await fetch(`${origin}/file/${ticket}`);
     expect(response.headers.get("content-disposition")).toContain("attachment");
     expect(await response.text()).toContain("2,'=1+1\r\n");
-    expect((await fetch(`${origin}/export/${ticket}`)).status).toBe(404);
+    expect((await fetch(`${origin}/file/${ticket}`)).status).toBe(404);
+    expect((await fetch(`${origin}/export/%22%3E`)).status).toBe(404);
   });
 
   it("画面が待つのをやめたら、クエリを止める", async () => {
