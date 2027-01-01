@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
+import type { z } from "zod";
+import { INPUTS, parse, RequestError } from "./api-inputs.js";
 import {
   type Connection,
   type Connections,
@@ -12,74 +13,11 @@ import { FULL_LENGTH } from "./drivers/driver.js";
 import { quoteName } from "./drivers/statement.js";
 import type { History } from "./history.js";
 
-/** 1 度に返す行数。 */
-const MAX_ROWS = 500;
 const MAX_EXPORTED = 100_000;
 const COUNT_MS = 10_000;
 const EXPORT_MS = 120_000;
 /** 書き出しの依頼を覚えておく時間。 */
 const TICKET_MS = 60_000;
-
-const name = z.string().min(1).max(100);
-const column = z.string().max(1000);
-const source = z.union([
-  z.object({ table: column, schema: column.nullable() }),
-  z.object({ sql: z.string().max(1_000_000) }),
-]);
-const view = z.object({
-  sort: z
-    .object({
-      column: z.number().int().min(0).max(10_000),
-      descending: z.boolean(),
-    })
-    .optional(),
-  key: z.array(column).max(100).optional(),
-  filters: z
-    .array(
-      z.object({
-        column: z.number().int().min(0).max(10_000),
-        text: z.string().max(10_000),
-      }),
-    )
-    .max(100)
-    .optional(),
-  // 名前を付けていない式の列は、式の全体が名前になる
-  columns: z.array(z.string().max(1_000_000)).max(10_000).optional(),
-});
-const reading = z.object({ connection: name, source, view });
-const INPUTS = {
-  rows: reading.extend({
-    offset: z.number().int().min(0),
-    limit: z.number().int().min(1).max(MAX_ROWS),
-    full: z.boolean().optional(),
-    /** 利用者が実行したクエリとして記録するか。 */
-    record: z.boolean().optional(),
-  }),
-  count: z.object({
-    connection: name,
-    table: column,
-    schema: column.nullable(),
-  }),
-  named: z.object({ connection: name }),
-  point: z.object({ connection: name, sql: z.string().nullable() }),
-  save: z.object({ connection: z.unknown(), previous: name.nullable() }),
-};
-
-export class RequestError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const parsed = schema.safeParse(body);
-  if (parsed.success) return parsed.data;
-  throw new RequestError(400, "invalid", "依頼の形が違います");
-}
 
 export interface ApiParts {
   connections: Connections;
@@ -88,7 +26,7 @@ export interface ApiParts {
 
 /** 画面からの依頼を受ける。書き込みの SQL を動かす経路は持たない。 */
 export class Api {
-  readonly #tickets = new Map<string, z.infer<typeof reading>>();
+  readonly #tickets = new Map<string, z.infer<typeof INPUTS.export>>();
 
   constructor(private readonly parts: ApiParts) {}
 
@@ -149,7 +87,7 @@ export class Api {
         return history.list(parse(INPUTS.named, body).connection);
       case "export": {
         const ticket = randomUUID();
-        this.#tickets.set(ticket, parse(reading, body));
+        this.#tickets.set(ticket, parse(INPUTS.export, body));
         setTimeout(() => this.#tickets.delete(ticket), TICKET_MS).unref();
         return { ticket };
       }

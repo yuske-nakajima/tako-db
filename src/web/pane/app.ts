@@ -3,6 +3,7 @@ import type { ConnectionInfo, Schema, Table } from "../../messages.js";
 import { element, need } from "../dom.js";
 import { messages } from "../language.js";
 import { Ask } from "./ask.js";
+import { DataPanel } from "./data.js";
 import { Diagram } from "./diagram.js";
 import { editConnection } from "./form.js";
 import {
@@ -14,8 +15,6 @@ import {
 import { placeOf } from "./place.js";
 import { QueryPanel } from "./query.js";
 import { readSchema, reasonOf, request } from "./request.js";
-import { ResultPanel } from "./result.js";
-import { tableSource } from "./source.js";
 import { createStructure, findTable } from "./structure.js";
 import { TableList } from "./tables.js";
 import { Toolbar } from "./toolbar.js";
@@ -26,7 +25,7 @@ export class App {
   readonly #content = need("content");
   readonly #ask = new Ask(() => placeOf(this));
   readonly #list = new TableList((table) => void this.pick(table));
-  readonly data = new ResultPanel(() => this.#ask.update());
+  readonly data = new DataPanel(() => this.#ask.update());
   readonly query = new QueryPanel(() => this.#ask.update());
   readonly #diagram = new Diagram({
     onPick: (table) => void this.pick(table),
@@ -44,7 +43,6 @@ export class App {
   /** 構造を読んだ接続。 */
   #loaded: string | null = null;
   #schemaAt = 0;
-  #shownData: string | null = null;
   #turn = 0;
   location: Location = {
     connection: null,
@@ -100,7 +98,6 @@ export class App {
       if (this.#loaded !== wanted.connection) {
         this.#schema = null;
         this.#loaded = null;
-        this.#shownData = null;
         this.data.clear();
         this.#list.show(null);
         this.#hint(messages.loading);
@@ -156,28 +153,14 @@ export class App {
       return true;
     }
     this.#content.replaceChildren(this.data.element);
-    return this.#showData(table);
-  }
-
-  async #showData(table: Table): Promise<boolean> {
     const { connection } = this.location;
-    if (!connection) return false;
-    const id = JSON.stringify([connection, table.schema, table.name]);
-    if (id === this.#shownData) {
-      // 外している間に、表のスクロールの位置が戻っている
-      this.data.grid.draw();
-      return true;
-    }
-    this.#shownData = id;
-    const isRead = await this.data.show(tableSource(connection, table));
-    if (!isRead && this.#shownData === id) this.#shownData = null;
-    return isRead;
+    return connection !== null && this.data.open(connection, table);
   }
 
   /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
   forget(lastAt: number): void {
     if (this.#schemaAt <= lastAt) this.#loaded = null;
-    if (!this.data.isFresh(lastAt)) this.#shownData = null;
+    this.data.forget(lastAt);
   }
 
   /** 構造と行を読み直す。 */

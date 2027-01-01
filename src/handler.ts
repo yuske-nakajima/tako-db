@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Api, type ApiParts, RequestError } from "./api.js";
+import { Api, type ApiParts } from "./api.js";
+import { RequestError } from "./api-inputs.js";
 import { ConnectionError } from "./connections.js";
 import { DbError } from "./drivers/driver.js";
 import type { WebFiles } from "./package-info.js";
