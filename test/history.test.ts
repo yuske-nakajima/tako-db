@@ -78,6 +78,22 @@ it("CSV では、長い値を切らない", async () => {
   );
 });
 
+it("名前の長い列がある結果も、絞り込める", async () => {
+  const long = `1 /* ${"x".repeat(1200)} */ + 1`;
+  const page = await api.handle(
+    "rows",
+    {
+      connection: "shop",
+      source: { sql: `SELECT ${long}` },
+      view: { filters: [{ column: 0, text: "2" }], columns: [long] },
+      offset: 0,
+      limit: 10,
+    },
+    signal,
+  );
+  expect(page).toMatchObject({ columns: [{ name: long }], rows: [[2]] });
+});
+
 it("同時に名前を変えて記録しても、履歴を落とさない", async () => {
   const add = (sql: string) =>
     history.add({ connection: "other", sql, at: 2, by: "user", error: null });

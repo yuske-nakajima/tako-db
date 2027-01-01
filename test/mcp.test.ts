@@ -148,6 +148,23 @@ describe("ツール", () => {
     expect(view.more).toBe(false);
   });
 
+  it("同じ名前の列があっても、並べ替えた結果の列の名前を変えない", async () => {
+    const view = await call("read_rows", {
+      connection: "shop",
+      sql: "SELECT id, id FROM customers",
+      offset: 0,
+      sort: { column: 1, descending: true },
+      columns: ["id", "id"],
+    });
+    expect(view).toMatchObject({
+      columns: [{ name: "id" }, { name: "id" }],
+      rows: [
+        [2, 2],
+        [1, 1],
+      ],
+    });
+  });
+
   it("読み取りのツールでは変えられず、書き込みは許した接続だけで動く", async () => {
     const sql = "DELETE FROM customers WHERE id = 1";
     const count = async () =>

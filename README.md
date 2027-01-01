@@ -25,7 +25,7 @@ The details are kept in `~/.tako/data/db/connections.json`, which only your user
 - Data: a table's rows, in the order of its primary key. Press a column name to sort, and "Filter" to narrow by part of a value. More rows load as you scroll
 - Structure: columns, keys, indexes, and the tables on both sides of each foreign key
 - ER diagram: every table, or only the ones connected to the table you selected
-- Query: run one statement that reads rows, and stop it while it runs. History keeps the queries that you and Claude ran
+- Query: run one statement that reads rows, and stop it while it runs. History keeps the queries that you and Claude ran, until you remove the connection or point it at another database
 - Double-click a value to read all of it, up to 1,000,000 characters. "Save CSV" opens a new tab and downloads up to 100,000 rows. A `'` is added before text that a spreadsheet would run as a formula
 - Select a value, type a question at the bottom, and press "Ask Claude" to send the place and the value to the conversation
 
