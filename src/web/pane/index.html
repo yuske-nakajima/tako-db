@@ -3,23 +3,21 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Example</title>
+    <title>Database</title>
+    <link rel="stylesheet" href="../grid.css" />
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./panels.css" />
+    <link rel="stylesheet" href="./tables.css" />
+    <link rel="stylesheet" href="./form.css" />
   </head>
   <body>
+    <div id="toolbar" role="toolbar"></div>
+    <div id="notice" role="alert" hidden></div>
     <main>
-      <h1>Example</h1>
-      <section id="session">
-        <h2>Session</h2>
-        <p><output id="session-id">No session is open.</output></p>
-      </section>
-      <section id="pointing">
-        <h2>Pointing</h2>
-        <p>
-          Ask Claude to point at <code>session</code> or <code>pointing</code>.
-        </p>
-      </section>
+      <nav id="tables" hidden></nav>
+      <section id="content"></section>
     </main>
+    <form id="ask" hidden></form>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

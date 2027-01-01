@@ -1,0 +1,46 @@
+:root {
+  --db-background: var(--color-background-primary);
+  --db-surface: var(--color-background-secondary);
+  --db-border: var(--color-border-primary);
+  --db-muted: var(--color-text-secondary);
+  --db-brand: var(--color-ring-primary, currentcolor);
+  --db-mono: var(--font-mono, monospace);
+  --db-small: 12px;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 320px;
+  margin: 0;
+  padding: 8px;
+  color: var(--color-text-primary);
+  font-family: var(--font-sans, sans-serif);
+  font-size: 13px;
+}
+
+[hidden] {
+  /* biome-ignore lint/complexity/noImportantStyles: id で display を決めた要素も隠す */
+  display: none !important;
+}
+
+.grid {
+  order: 1;
+  border: 1px solid var(--db-border);
+}
+
+#status {
+  order: 2;
+  margin: 4px 0 0;
+  color: var(--db-muted);
+}
+
+#value {
+  order: 3;
+  max-height: 120px;
+  margin: 4px 0 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

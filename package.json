@@ -1,29 +1,32 @@
 {
-  "name": "@yuske-nakajima/tako-example",
+  "name": "@yuske-nakajima/tako-db",
   "version": "0.1.0",
-  "description": "An example plugin for tako: one tool, one view in the conversation, and one page in the pane.",
+  "description": "A database viewer for tako: browse SQLite and PostgreSQL, run queries, and point at them with Claude.",
   "type": "module",
   "license": "MIT",
   "author": "yuske-nakajima",
-  "homepage": "https://github.com/yuske-nakajima/tako-plugin-template#readme",
+  "homepage": "https://github.com/yuske-nakajima/tako-db#readme",
   "bugs": {
-    "url": "https://github.com/yuske-nakajima/tako-plugin-template/issues"
+    "url": "https://github.com/yuske-nakajima/tako-db/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yuske-nakajima/tako-plugin-template.git"
+    "url": "git+https://github.com/yuske-nakajima/tako-db.git"
   },
   "keywords": [
     "tako",
     "plugin",
-    "mcp"
+    "mcp",
+    "database",
+    "sqlite",
+    "postgresql"
   ],
   "packageManager": "pnpm@12.30.1",
   "engines": {
     "node": ">=22.22.0"
   },
   "bin": {
-    "tako-example": "dist/cli.js"
+    "tako-db": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -34,13 +37,12 @@
     "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
-    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && vite build --mode pane && vite build --mode message",
+    "build": "node scripts/clean-dist.mjs && tsc -p tsconfig.build.json && vite build --mode pane && vite build --mode result",
     "check": "biome check .",
     "check:plugin": "pnpm run build && tako-plugin-check .",
     "check:public": "node scripts/public-check/cli.mjs file",
     "dev:plugin": "pnpm run build && node scripts/dev-plugin.mjs",
     "format": "biome check --write .",
-    "init:plugin": "node scripts/init/cli.mjs",
     "prepare": "git config --local core.hooksPath .githooks",
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p src/web",
@@ -48,7 +50,9 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.6.0",
-    "@yuske-nakajima/tako-plugin-kit": "0.6.0",
+    "@yuske-nakajima/tako-plugin-kit": "0.9.0",
+    "mermaid": "12.4.1",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -56,7 +60,11 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@modelcontextprotocol/core": "2.6.0",
     "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@types/jsdom": "30.0.0",
     "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "embedded-postgres": "18.7.0-beta.19",
+    "jsdom": "31.3.0",
     "typescript": "7.1.2",
     "vite": "8.4.4",
     "vite-plugin-singlefile": "2.3.4",

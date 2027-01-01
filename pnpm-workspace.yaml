@@ -6,3 +6,7 @@ minimumReleaseAgeStrict: true
 # tako の約束事に合わせて一緒に上げる、tako の作者のパッケージ
 minimumReleaseAgeExclude:
   - "@yuske-nakajima/tako-plugin-kit"
+# テストで動かす PostgreSQL の本体。インストールのスクリプトは、パッケージの中のリンクを作り直す
+allowBuilds:
+  "@embedded-postgres/darwin-arm64": true
+  "@embedded-postgres/linux-x64": true
