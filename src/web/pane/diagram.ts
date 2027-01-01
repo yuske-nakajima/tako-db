@@ -29,7 +29,7 @@ function loadMermaid(): Promise<Mermaid> {
   return loading;
 }
 
-function themeVariables(): Record<string, string> {
+export function themeVariables(): Record<string, string> {
   const style = getComputedStyle(document.documentElement);
   const color = (name: string) =>
     style.getPropertyValue(`--tako-color-${name}`).trim();
@@ -41,6 +41,8 @@ function themeVariables(): Record<string, string> {
     lineColor: color("text-muted"),
     textColor: color("text"),
     tertiaryColor: color("background"),
+    rowOdd: color("background"),
+    rowEven: color("surface"),
   };
   // 空の値を渡すと、mermaid が色を計算できずに失敗する
   return Object.fromEntries(Object.entries(colors).filter(([, v]) => v));

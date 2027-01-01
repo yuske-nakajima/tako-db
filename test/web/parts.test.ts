@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Table } from "../../src/messages.js";
 import { askText } from "../../src/web/pane/ask.js";
+import { themeVariables } from "../../src/web/pane/diagram.js";
 import { diagramText, neighbors } from "../../src/web/pane/diagram-text.js";
 import { readLocation, writeLocation } from "../../src/web/pane/location.js";
 import { pretty } from "../../src/web/pane/value.js";
@@ -176,4 +177,22 @@ it("読み直した行が示している行と違えば、値を返さない", (
   expect(pickFull(shown, { ...page(), rows: [] }, 1, [0])).toBeUndefined();
   // 主キーでない列は、読むたびに変わってもよい
   expect(pickFull(shown, page(2, long), 1, [])).toBe(long);
+});
+
+it("暗い配色でも、行の背景をテーマの色にする", async () => {
+  const { default: mermaid } = await import("mermaid");
+  const colors = {
+    background: "#0f1417",
+    surface: "#161d22",
+    text: "#e6edf2",
+    "text-muted": "#8a9aa5",
+    border: "#2a363e",
+  };
+  const { style } = document.documentElement;
+  for (const [name, color] of Object.entries(colors))
+    style.setProperty(`--tako-color-${name}`, color);
+  mermaid.initialize({ theme: "base", themeVariables: themeVariables() });
+  const { rowOdd, rowEven } =
+    mermaid.mermaidAPI.getConfig().themeVariables ?? {};
+  expect([rowOdd, rowEven]).toEqual([colors.background, colors.surface]);
 });
