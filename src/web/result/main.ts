@@ -9,24 +9,31 @@ import { cellText } from "../cell.js";
 import { copyText, need } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { isJapanese, messages } from "../language.js";
+import { pickFull } from "../same-row.js";
 
 document.documentElement.lang = isJapanese ? "ja" : "en";
 const app = new App({ name: "tako-db", version: "1.0.0" });
 const status = need("status");
 const value = need("value");
 let source: { connection: string; sql: string } | null = null;
-let sort: View["sort"];
+/** 示している行の並べ替え。 */
+let sort: View["sort"] | null = null;
 let more = false;
 let turn = 0;
 let isReading = false;
+let opening = 0;
 
-async function read(offset: number, full = false): Promise<Rows> {
+async function read(
+  offset: number,
+  order: typeof sort,
+  full = false,
+): Promise<Rows> {
   const { content, isError } = await app.callServerTool({
     name: "read_rows",
     arguments: {
       ...source,
       offset,
-      ...(sort ? { sort } : {}),
+      ...(order ? { sort: order } : {}),
       ...(full ? { full } : {}),
     },
   });
@@ -36,14 +43,15 @@ async function read(offset: number, full = false): Promise<Rows> {
   return JSON.parse(text);
 }
 
-async function load(offset: number): Promise<void> {
+async function load(offset: number, order = sort): Promise<void> {
   const now = ++turn;
   isReading = true;
   status.textContent = messages.loading;
   try {
-    const page = await read(offset);
+    const page = await read(offset, order);
     if (now !== turn) return;
     more = page.more;
+    sort = order;
     if (offset === 0)
       grid.setColumns(page.columns, page.rows, sort ? { sort } : {});
     grid.setRows(
@@ -56,7 +64,6 @@ async function load(offset: number): Promise<void> {
         : messages.rows(grid.rows.length, more);
   } catch (error) {
     if (now !== turn) return;
-    more = false;
     status.textContent = (error as Error).message;
   } finally {
     if (now === turn) isReading = false;
@@ -64,42 +71,45 @@ async function load(offset: number): Promise<void> {
 }
 
 async function fullText({ row, column }: Position): Promise<string> {
-  const cell = grid.rows[row]?.[column] ?? null;
-  const isCut = cell !== null && typeof cell === "object";
-  return cellText(
-    isCut ? ((await read(row, true)).rows[0]?.[column] ?? null) : cell,
-  );
+  const shown = grid.rows[row] ?? [];
+  const cell = shown[column] ?? null;
+  if (cell === null || typeof cell !== "object") return cellText(cell);
+  const full = pickFull(shown, await read(row, sort, true), column);
+  if (full === undefined) throw new Error(messages.errors.moved);
+  return cellText(full);
 }
 
+const fail = (error: Error) => {
+  status.textContent = error.message;
+};
+
 const grid = new Grid({
-  onSort: (next) => {
-    sort = next;
-    void load(0);
-  },
+  onSort: (next) => void load(0, next ?? null),
   onMore: () => {
     if (more && !isReading) void load(grid.rows.length);
   },
   onSelect: () => {
+    opening += 1;
     value.hidden = true;
   },
-  onOpen: (position) =>
+  onOpen: (position) => {
+    opening += 1;
+    const now = opening;
     void fullText(position)
       .then((text) => {
+        if (now !== opening) return;
         value.textContent = text;
         value.hidden = false;
       })
-      .catch((error: Error) => {
-        status.textContent = error.message;
-      }),
+      .catch(fail);
+  },
   onCopy: (position) =>
     void fullText(position)
       .then(copyText)
       .then((isCopied) => {
         status.textContent = isCopied ? messages.copied : messages.notCopied;
       })
-      .catch((error: Error) => {
-        status.textContent = error.message;
-      }),
+      .catch(fail),
 });
 document.body.prepend(grid.element);
 

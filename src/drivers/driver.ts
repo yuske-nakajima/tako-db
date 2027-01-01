@@ -3,8 +3,8 @@ import type { Rows, Schema, Source, View, Written } from "../messages.js";
 export interface ReadOptions {
   offset: number;
   limit: number;
-  /** 長い値を切らずに返すか。 */
-  full?: boolean;
+  /** これより長い値を切る。省くと、一覧に出す長さにする。 */
+  maxLength?: number;
   signal?: AbortSignal;
   /** 止めるまでのミリ秒。 */
   timeout?: number;

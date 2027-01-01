@@ -93,6 +93,8 @@ export class Diagram {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
+      // 失敗したときの絵を、ページに残さない
+      suppressErrorRendering: true,
       theme: "base",
       themeVariables: themeVariables(),
       maxTextSize: 1_000_000,

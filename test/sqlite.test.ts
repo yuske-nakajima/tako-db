@@ -1,15 +1,25 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { beforeEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DbError } from "../src/drivers/driver.js";
 import { createSqlite } from "../src/drivers/sqlite.js";
+import type { Job } from "../src/drivers/sqlite-process.js";
 
 let directory: string;
 let file: string;
 const PAGE = { offset: 0, limit: 100 };
+const WAIT = { timeout: 10_000, interval: 50 };
 
 beforeEach(() => {
   directory = mkdtempSync(path.join(os.tmpdir(), "tako-db-"));
@@ -216,6 +226,77 @@ describe("SQLite の構造", () => {
       ],
     });
   });
+});
+
+describe("読みにくい構造の SQLite", () => {
+  const change = (sql: string) => {
+    const db = new DatabaseSync(file);
+    db.exec(sql);
+    db.close();
+  };
+
+  it("壊れたビューがあっても、ほかのテーブルを返す", async () => {
+    change(
+      "CREATE TABLE gone (x); CREATE VIEW broken AS SELECT x FROM gone; DROP TABLE gone;",
+    );
+    const { tables } = await createSqlite(file).readSchema();
+    expect(tables).toHaveLength(4);
+    expect(tables.find(({ name }) => name === "broken")?.columns).toEqual([]);
+  });
+
+  it("外部キーの大文字と小文字の違いを、参照先の名前にそろえる", async () => {
+    change("CREATE TABLE refs (c INTEGER REFERENCES CUSTOMERS(ID))");
+    const { tables } = await createSqlite(file).readSchema();
+    expect(
+      tables.find(({ name }) => name === "refs")?.foreignKeys,
+    ).toMatchObject([{ table: "customers", references: ["id"] }]);
+  });
+});
+
+describe("SQLite のファイルの場所", () => {
+  it.each([
+    "PRAGMA database_list",
+    "SELECT hex(file) FROM pragma_Database_List",
+  ])("読めない: %s", async (sql) => {
+    await expect(read(sql)).rejects.toSatisfy(
+      (error: DbError) =>
+        error.code === "query" && !error.message.includes(directory),
+    );
+  });
+});
+
+describe("親のプロセスが終わった SQLite", () => {
+  it.each(["SIGTERM", "SIGKILL"] as const)(
+    "子プロセスも終わり、書き込みを取り消す: %s",
+    async (signal) => {
+      const program = new URL(
+        "../src/drivers/sqlite-process.ts",
+        import.meta.url,
+      );
+      // 途中の値をファイルに書き出したあとも、終わらない
+      const sql = `INSERT INTO customers (name)
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)
+        SELECT hex(randomblob(500)) FROM n WHERE i < 20000`;
+      const job: Job = { file, task: { kind: "write", sql } };
+      const parent = spawn(process.execPath, [
+        "-e",
+        `require("node:child_process").fork(${JSON.stringify(fileURLToPath(program))}).send(${JSON.stringify(job)})`,
+      ]);
+      await vi.waitFor(
+        () => expect(statSync(file).size).toBeGreaterThan(1_000_000),
+        WAIT,
+      );
+      parent.kill(signal);
+      // 子が残っている間は、ロックが外れない
+      await vi.waitFor(
+        async () =>
+          expect((await read("SELECT count(*) FROM customers")).rows).toEqual([
+            [3],
+          ]),
+        WAIT,
+      );
+    },
+  );
 });
 
 describe("ほかのプロセスが使っている SQLite", () => {

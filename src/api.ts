@@ -3,6 +3,7 @@ import { z } from "zod";
 import { type Connection, type Connections, toInfo } from "./connections.js";
 import { toCsv } from "./csv.js";
 import { connect } from "./drivers/connect.js";
+import { FULL_LENGTH } from "./drivers/driver.js";
 import { quoteName } from "./drivers/statement.js";
 import type { History } from "./history.js";
 
@@ -93,12 +94,17 @@ export class Api {
         return (await connections.list()).map(toInfo);
       case "save": {
         const { connection, previous } = parse(INPUTS.save, body);
-        await connections.save(connection, previous);
+        const name = await connections.save(connection, previous);
+        if (previous !== null && previous !== name)
+          await history.move(previous, name);
         return {};
       }
-      case "remove":
-        await connections.remove(parse(INPUTS.named, body).connection);
+      case "remove": {
+        const { connection } = parse(INPUTS.named, body);
+        await connections.remove(connection);
+        await history.move(connection, null);
         return {};
+      }
       case "schema": {
         const { connection } = parse(INPUTS.named, body);
         return connect(await this.#find(connection)).readSchema({ signal });
@@ -136,13 +142,18 @@ export class Api {
       source,
       view,
       record,
+      full,
       ...options
     }: z.infer<typeof INPUTS.rows>,
     signal: AbortSignal,
   ) {
     const found = await this.#find(connection);
     const read = () =>
-      connect(found).read(source, view, { ...options, signal });
+      connect(found).read(source, view, {
+        ...options,
+        ...(full ? { maxLength: FULL_LENGTH } : {}),
+        signal,
+      });
     return record && "sql" in source
       ? this.parts.history.record(
           { connection, sql: source.sql, by: "user" },
@@ -161,7 +172,7 @@ export class Api {
       await driver.read(wanted.source, wanted.view, {
         offset: 0,
         limit: MAX_EXPORTED,
-        full: true,
+        maxLength: Number.MAX_SAFE_INTEGER,
         signal,
         timeout: EXPORT_MS,
       }),

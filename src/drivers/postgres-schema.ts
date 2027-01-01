@@ -11,7 +11,8 @@ const TABLES = `
 
 const COLUMNS = `
   SELECT a.attrelid, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull,
-    COALESCE(array_position(i.indkey::int2[], a.attnum) + 1, 0),
+    -- indkey は 0 から数え、後ろに INCLUDE の列が続く。切り出すと 1 から数える
+    COALESCE(array_position((i.indkey::int2[])[0:i.indnkeyatts - 1], a.attnum), 0),
     pg_get_expr(d.adbin, d.adrelid)
   FROM pg_attribute a
   JOIN pg_class c ON c.oid = a.attrelid
@@ -37,6 +38,7 @@ const FOREIGN_KEYS = `
   SELECT f.conrelid, tn.nspname, t.relname,
     json_agg(a.attname ORDER BY k.n), json_agg(b.attname ORDER BY k.n)
   FROM pg_constraint f
+  LEFT JOIN pg_constraint p ON p.oid = f.conparentid
   JOIN pg_class t ON t.oid = f.confrelid
   JOIN pg_namespace tn ON tn.oid = t.relnamespace
   JOIN pg_namespace n ON n.oid = f.connamespace
@@ -44,6 +46,8 @@ const FOREIGN_KEYS = `
   JOIN pg_attribute a ON a.attrelid = f.conrelid AND a.attnum = k.here
   JOIN pg_attribute b ON b.attrelid = f.confrelid AND b.attnum = k.there
   WHERE f.contype = 'f' AND ${USER_SCHEMA}
+    -- 参照先の分割ごとに PostgreSQL が作る写しを除く
+    AND p.conrelid IS DISTINCT FROM f.conrelid
   GROUP BY f.oid, f.conrelid, f.conname, tn.nspname, t.relname
   ORDER BY f.conname`;
 

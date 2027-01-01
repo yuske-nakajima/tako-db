@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Connections } from "./connections.js";
 import { dataDirectory } from "./data-directory.js";
 import { connect } from "./drivers/connect.js";
+import { FULL_LENGTH } from "./drivers/driver.js";
 import { History } from "./history.js";
 import { answer, describeTables, MAX_COUNTED, toBrief } from "./mcp-parts.js";
 import { readPage, VERSION } from "./package-info.js";
@@ -128,7 +129,7 @@ export function createMcpServer(directory: string): McpServer {
             offset,
             limit: full ? 1 : 200,
             signal,
-            ...(full ? { full } : {}),
+            ...(full ? { maxLength: FULL_LENGTH } : {}),
           },
         ),
       ),

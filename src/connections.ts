@@ -93,9 +93,11 @@ export class Connections {
   /**
    * 接続を足すか、previous の接続を置き換える。
    * password を省くと、送り先が同じときだけ、覚えているパスワードを使う。
+   * @returns 保存した名前
    */
-  save(value: unknown, previous: string | null): Promise<void> {
-    return this.#change((all) => {
+  async save(value: unknown, previous: string | null): Promise<string> {
+    let name = "";
+    await this.#change((all) => {
       const old = all.find(({ name }) => name === previous);
       if (previous !== null && !old)
         throw new ConnectionError("not-found", "接続がありません");
@@ -120,10 +122,12 @@ export class Connections {
       }
       if (all.some((item) => item !== old && item.name === next.name))
         throw new ConnectionError("exists", "同じ名前の接続があります");
+      name = next.name;
       return old
         ? all.map((item) => (item === old ? next : item))
         : [...all, next];
     });
+    return name;
   }
 
   remove(name: string): Promise<void> {

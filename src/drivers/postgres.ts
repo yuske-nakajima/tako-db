@@ -1,7 +1,7 @@
 import type { FieldDef } from "pg";
 import type { PostgresConnection } from "../connections.js";
 import type { Cell, ResultColumn } from "../messages.js";
-import { type Driver, FULL_LENGTH, SHORT_LENGTH } from "./driver.js";
+import { type Driver, SHORT_LENGTH } from "./driver.js";
 import { readTables } from "./postgres-schema.js";
 import { type Query, withSession } from "./postgres-session.js";
 import { buildStatement, trimStart } from "./statement.js";
@@ -59,7 +59,11 @@ export function createPostgres(connection: PostgresConnection): Driver {
         return { tables: await readTables(query) };
       }),
 
-    read: (source, view, { offset, limit, full, ...options }) =>
+    read: (
+      source,
+      view,
+      { offset, limit, maxLength = SHORT_LENGTH, ...options },
+    ) =>
       withSession(connection, options, async (query) => {
         await beginReading(query);
         const { sql, values } = buildStatement(
@@ -79,7 +83,6 @@ export function createPostgres(connection: PostgresConnection): Driver {
           result = await query(`FETCH FORWARD ${limit + 1} FROM tako_db`);
         }
         const { fields, rows } = result;
-        const maxLength = full ? FULL_LENGTH : SHORT_LENGTH;
         return {
           columns: await readTypes(query, fields),
           rows: rows

@@ -1,15 +1,21 @@
 import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
 import type { ConnectionInfo, Schema, Table } from "../../messages.js";
-import { cellText } from "../cell.js";
 import { element, need } from "../dom.js";
 import { messages } from "../language.js";
-import { Ask, type Place } from "./ask.js";
+import { Ask } from "./ask.js";
 import { Diagram } from "./diagram.js";
 import { editConnection } from "./form.js";
-import { type Location, type Tab, writeLocation } from "./location.js";
+import {
+  type Location,
+  moveLocation,
+  type Tab,
+  writeLocation,
+} from "./location.js";
+import { placeOf } from "./place.js";
 import { QueryPanel } from "./query.js";
 import { readSchema, reasonOf, request } from "./request.js";
 import { ResultPanel } from "./result.js";
+import { tableSource } from "./source.js";
 import { createStructure, findTable } from "./structure.js";
 import { TableList } from "./tables.js";
 import { Toolbar } from "./toolbar.js";
@@ -18,7 +24,7 @@ import { Toolbar } from "./toolbar.js";
 export class App {
   readonly #notice = need("notice");
   readonly #content = need("content");
-  readonly #ask = new Ask(() => this.#place());
+  readonly #ask = new Ask(() => placeOf(this));
   readonly #list = new TableList((table) => void this.pick(table));
   readonly data = new ResultPanel(() => this.#ask.update());
   readonly query = new QueryPanel(() => this.#ask.update());
@@ -51,26 +57,6 @@ export class App {
     return table === null ? null : findTable(this.#schema, { schema, table });
   }
 
-  #place(): Place | null {
-    const { connection, tab } = this.location;
-    if (!connection) return null;
-    const isQuery = tab === "query";
-    const panel = isQuery ? this.query.result : this.data;
-    const value = isQuery || tab === "data" ? panel.selectedValue : null;
-    const { table } = this;
-    return {
-      connection,
-      table:
-        isQuery || !table
-          ? null
-          : table.schema
-            ? `${table.schema}.${table.name}`
-            : table.name,
-      sql: isQuery ? this.query.sql : null,
-      value: value && { ...value, text: cellText(value.cell) },
-    };
-  }
-
   fail(error: unknown): void {
     this.#notice.textContent = reasonOf(error);
     this.#notice.hidden = false;
@@ -100,13 +86,11 @@ export class App {
    */
   async open(change: Partial<Location>, replace = false): Promise<boolean> {
     const turn = ++this.#turn;
-    const wanted = { ...this.location, ...change };
-    const names = this.#connections.map(({ name }) => name);
-    if (!wanted.connection || !names.includes(wanted.connection)) {
-      wanted.connection = names[0] ?? null;
-      wanted.table = null;
-      wanted.schema = null;
-    }
+    const wanted = moveLocation(
+      this.location,
+      change,
+      this.#connections.map(({ name }) => name),
+    );
     this.location = wanted;
     this.#notice.hidden = true;
     this.#toolbar.show(this.#connections, wanted.connection, wanted.tab);
@@ -114,12 +98,11 @@ export class App {
     try {
       if (this.#loaded !== wanted.connection) {
         this.#schema = null;
+        this.#loaded = null;
         this.#shownData = null;
         this.data.clear();
         this.#list.show(null);
-        this.#content.replaceChildren(
-          element("p", { className: "hint empty" }, messages.loading),
-        );
+        this.#hint(messages.loading);
         const schema = wanted.connection
           ? await readSchema(wanted.connection)
           : null;
@@ -142,16 +125,17 @@ export class App {
     }
   }
 
+  #hint(text: string): false {
+    this.#content.replaceChildren(
+      element("p", { className: "hint empty" }, text),
+    );
+    return false;
+  }
+
   async #show(tab: Tab, turn: number): Promise<boolean> {
     const { table } = this;
     const schema = this.#schema;
-    const empty = (text: string) => {
-      this.#content.replaceChildren(
-        element("p", { className: "hint empty" }, text),
-      );
-      return false;
-    };
-    if (!schema) return empty(messages.noConnections);
+    if (!schema) return this.#hint(messages.noConnections);
     if (tab === "query") {
       this.#content.replaceChildren(this.query.element);
       return true;
@@ -161,7 +145,7 @@ export class App {
       await this.#diagram.show(schema, table);
       return turn === this.#turn;
     }
-    if (!table) return empty(messages.pickTable);
+    if (!table) return this.#hint(messages.pickTable);
     if (tab === "structure") {
       this.#content.replaceChildren(
         createStructure(table, schema, (picked) => void this.pick(picked)),
@@ -182,17 +166,14 @@ export class App {
       return true;
     }
     this.#shownData = id;
-    const isRead = await this.data.show({
-      connection,
-      source: { table: table.name, schema: table.schema },
-      key: table.columns
-        .filter(({ primaryKey }) => primaryKey > 0)
-        .sort((one, other) => one.primaryKey - other.primaryKey)
-        .map(({ name }) => name),
-      record: false,
-    });
+    const isRead = await this.data.show(tableSource(connection, table));
     if (!isRead && this.#shownData === id) this.#shownData = null;
     return isRead;
+  }
+
+  /** 次に表を開くときに、並べ替えと絞り込みを外して行を読み直す。 */
+  forgetData(): void {
+    this.#shownData = null;
   }
 
   /** 構造と行を読み直す。 */
@@ -215,6 +196,8 @@ export class App {
     const name = await editConnection(current);
     if (name === undefined) return;
     await this.#readConnections().catch((error) => this.fail(error));
+    // 同じ名前のまま、別のデータベースに変わっていることがある
+    this.query.reset(null);
     this.#loaded = null;
     await this.open(
       current && name === current.name

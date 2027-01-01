@@ -74,6 +74,9 @@ export const ENGLISH = {
   askTable: "Table",
   askRow: "Row",
   askValue: "Value",
+  askKey: "Primary key",
+  askSort: "Sorted by",
+  askFilter: "Filtered to rows containing",
   asked: "Sent to the conversation.",
   notSent: "Not sent. Open a running session in tako.",
   failed: "Something went wrong.",
@@ -86,6 +89,7 @@ export const ENGLISH = {
     password: "The server changed. Enter the password again.",
     invalid: "Check what you entered.",
     "not-found": "Not found.",
+    moved: "The data has changed since it was read. Reload and try again.",
   } as Record<string, string>,
 };
 

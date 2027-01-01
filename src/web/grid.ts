@@ -1,14 +1,13 @@
 import type { Cell, ResultColumn, View } from "../messages.js";
-import { showCell } from "./cell.js";
 import { element } from "./dom.js";
 import { GridBody, type Position, ROW_HEIGHT } from "./grid-body.js";
 import { createHead } from "./grid-head.js";
+import { movePosition } from "./grid-keys.js";
+import { applyWidths, MIN_WIDTH, measureColumns } from "./grid-width.js";
 import { messages } from "./language.js";
 
 /** 見えている範囲の外に、余分に置く行の数。 */
 const MARGIN = 10;
-const MIN_WIDTH = 48;
-const MAX_WIDTH = 320;
 
 export type { Position };
 
@@ -59,14 +58,7 @@ export class Grid {
       columns.length === this.columns.length &&
       columns.every(({ name }, index) => name === this.columns[index]?.name);
     this.columns = columns;
-    if (!isSame)
-      this.#widths = columns.map(({ name }, index) => {
-        const lengths = sample
-          .slice(0, 50)
-          .map((row) => showCell(row[index] ?? null).textContent?.length ?? 0);
-        const longest = Math.max(name.length + 3, ...lengths);
-        return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, longest * 8 + 20));
-      });
+    if (!isSame) this.#widths = measureColumns(columns, sample);
     const { activeElement } = document;
     const isInHead = this.#head.contains(activeElement);
     if (isSame && isInHead && activeElement instanceof HTMLInputElement) {
@@ -106,16 +98,7 @@ export class Grid {
   }
 
   #measure(): void {
-    const digits = String(this.rows.length).length;
-    const widths = [Math.max(40, digits * 9 + 16), ...this.#widths];
-    this.element.style.setProperty(
-      "--columns",
-      widths.map((width) => `${width}px`).join(" "),
-    );
-    this.element.style.setProperty(
-      "--width",
-      `${widths.reduce((sum, width) => sum + width, 0)}px`,
-    );
+    applyWidths(this.element, this.rows.length, this.#widths);
   }
 
   /** 行を入れ替える。keep なら、見ている位置と選んだ値を保つ。 */
@@ -195,24 +178,13 @@ export class Grid {
 
   #key(event: KeyboardEvent): void {
     if (event.target !== this.element || this.rows.length === 0) return;
-    const at = this.selected ?? { row: -1, column: 0 };
     const page = Math.floor(this.element.clientHeight / ROW_HEIGHT) - 2;
-    const moves: Record<string, [number, number]> = {
-      ArrowDown: [1, 0],
-      ArrowUp: [-1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-      PageDown: [page, 0],
-      PageUp: [-page, 0],
-    };
-    const move = moves[event.key];
-    if (move && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      const clamp = (value: number, count: number) =>
-        Math.max(0, Math.min(count - 1, value));
-      this.select({
-        row: clamp(at.row + move[0], this.rows.length),
-        column: clamp(at.column + move[1], this.columns.length),
-      });
+    const moved = movePosition(event, this.selected, page, {
+      row: this.rows.length,
+      column: this.columns.length,
+    });
+    if (moved) {
+      this.select(moved);
     } else if (event.key === "Enter" && this.selected)
       this.events.onOpen(this.selected);
     else if (

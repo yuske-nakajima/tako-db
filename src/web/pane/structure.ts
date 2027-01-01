@@ -7,7 +7,7 @@ import {
 import { button, element } from "../dom.js";
 import { messages } from "../language.js";
 
-const fullName = ({
+export const fullName = ({
   schema,
   table,
 }: {

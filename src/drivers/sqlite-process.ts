@@ -2,10 +2,12 @@
  * SQLite を読み書きする子プロセス。1 つの仕事を終えると終わる。
  * node:sqlite は呼び出しの間プロセスを止め、途中で中断できないため、親はこのプロセスを終わらせて止める。
  *
- * テストでは Node.js がこの TypeScript を直接動かす。ほかのファイルの値を読み込めない。
+ * テストでは Node.js がこの TypeScript を直接動かす。ほかのファイルの値は、.ts の名前で読み込む。
  */
 import { DatabaseSync, type StatementSync } from "node:sqlite";
-import type { Cell, Index, Rows, Schema, Table, Written } from "../messages.js";
+import { Worker } from "node:worker_threads";
+import type { Cell, Rows, Schema, Written } from "../messages.js";
+import { readSchema } from "./sqlite-schema.ts";
 import type { Statement } from "./statement.js";
 
 export type Task =
@@ -43,6 +45,9 @@ class Refused extends Error {
 
 /** node:sqlite は、2 つ目からの文を黙って捨てる。残りに文があれば断る。 */
 function prepare(db: DatabaseSync, sql: string): StatementSync {
+  // ファイルの場所を返す。SQL の中では、この名前を別の書き方にできない
+  if (/database_list/i.test(sql))
+    throw new Error("database_list is not available here.");
   const isBlank = (text: string) =>
     text.replace(/--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[\s;]/g, "") === "";
   if (isBlank(sql)) throw new Refused("statements");
@@ -114,96 +119,47 @@ function write(db: DatabaseSync, sql: string): Written {
   return { affected };
 }
 
-type Row = Record<string, string | number | null>;
-
-function readTable(db: DatabaseSync, name: string, type: string): Table {
-  const all = (sql: string, ...values: string[]) =>
-    db.prepare(sql).all(...values) as Row[];
-  const found = all(
-    "SELECT * FROM pragma_table_xinfo(?) WHERE hidden <> 1",
-    name,
-  );
-  const hasOneKey = found.filter(({ pk }) => Number(pk) > 0).length === 1;
-  // INTEGER PRIMARY KEY は行の番号そのもので、notnull が 0 でも NULL は入らない
-  const isRowId = ({ pk, type }: Row) =>
-    hasOneKey && Number(pk) > 0 && String(type).toUpperCase() === "INTEGER";
-  const columns = found.map((column) => ({
-    name: String(column.name),
-    type: String(column.type),
-    nullable: !column.notnull && !isRowId(column),
-    primaryKey: Number(column.pk),
-    default: column.dflt_value === null ? null : String(column.dflt_value),
-  }));
-  const indexes = all(
-    "SELECT name, \"unique\" FROM pragma_index_list(?) WHERE origin <> 'pk' ORDER BY seq DESC",
-    name,
-  ).map(
-    (index): Index => ({
-      name: String(index.name),
-      unique: Boolean(index.unique),
-      columns: all(
-        "SELECT name FROM pragma_index_info(?) ORDER BY seqno",
-        String(index.name),
-      ).map((column) => String(column.name ?? "(expression)")),
-    }),
-  );
-  const keys = new Map<unknown, Row[]>();
-  for (const row of all(
-    "SELECT * FROM pragma_foreign_key_list(?) ORDER BY id, seq",
-    name,
-  ))
-    keys.set(row.id, [...(keys.get(row.id) ?? []), row]);
-  const foreignKeys = [...keys.values()].map((rows) => {
-    const table = String(rows[0]?.table);
-    // 参照先の列を省いた外部キーは、参照先の主キーを指す
-    const primary = all(
-      "SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk",
-      table,
-    );
-    return {
-      columns: rows.map((row) => String(row.from)),
-      schema: null,
-      table,
-      references: rows.map((row, index) =>
-        String(row.to ?? primary[index]?.name ?? ""),
-      ),
-    };
-  });
-  return {
-    schema: null,
-    name,
-    kind: type === "view" ? "view" : "table",
-    columns,
-    indexes,
-    foreignKeys,
-  };
-}
-
-function readSchema(db: DatabaseSync): Schema {
-  const tables = db
-    .prepare(
-      "SELECT name, type FROM pragma_table_list WHERE schema = 'main' AND type <> 'shadow' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
-    )
-    .all() as Row[];
-  return {
-    tables: tables.map(({ name, type }) =>
-      readTable(db, String(name), String(type)),
-    ),
-  };
-}
-
-function open({ file, task }: Job): DatabaseSync {
+function connect(file: string, readOnly: boolean): DatabaseSync {
+  const db = new DatabaseSync(file, { readOnly, timeout: BUSY_MS });
   try {
-    const db = new DatabaseSync(file, {
-      readOnly: task.kind === "schema" || task.kind === "read",
-      timeout: BUSY_MS,
-    });
     // 開いただけでは、データベースのファイルかどうかを確かめない
     db.prepare("SELECT count(*) FROM sqlite_schema").get();
     return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+/** SQLITE_READONLY_ROLLBACK。途中で終わった書き込みを、読み取り専用では取り消せない。 */
+const NEEDS_ROLLBACK = 776;
+
+function open({ file, task }: Job): DatabaseSync {
+  const readOnly = task.kind === "schema" || task.kind === "read";
+  try {
+    try {
+      return connect(file, readOnly);
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode !== NEEDS_ROLLBACK)
+        throw error;
+      // 書き込める接続で開くと、SQLite がジャーナルから元に戻す
+      connect(file, false).close();
+      return connect(file, readOnly);
+    }
   } catch {
     throw new Refused("connect");
   }
+}
+
+/** 文の実行中はこのスレッドが止まっているので、親が終わったことを別のスレッドで見張る。 */
+function watchParent(): void {
+  new Worker(
+    `const { workerData } = require("node:worker_threads");
+    setInterval(() => {
+      if (process.ppid !== workerData) process.kill(process.pid, "SIGKILL");
+    }, 300);`,
+    { eval: true, workerData: process.ppid },
+  ).unref();
 }
 
 function run(job: Job): Answer {
@@ -228,5 +184,6 @@ function run(job: Job): Answer {
 }
 
 process.once("message", (job: Job) => {
+  watchParent();
   process.send?.(run(job), () => process.disconnect?.());
 });

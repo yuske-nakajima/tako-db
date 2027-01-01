@@ -166,9 +166,113 @@ it("履歴にない SQL を、指し示しで動かさない", async () => {
   expect(
     await highlight({ connection: "shop", sql, row: 2, column: "name" }),
   ).toBe(true);
-  expect(app.query.result.selectedValue).toEqual({
+  expect(app.query.result.selection.value).toEqual({
     row: 2,
     column: "name",
-    cell: "a2",
+    text: "a2",
+    key: {},
   });
+  // 指し示しは、利用者が実行したクエリに数えない
+  expect(await history.list("shop")).toMatchObject([{ by: "claude" }]);
+});
+
+const headers = () =>
+  document.querySelectorAll<HTMLElement>("#content .grid-column button");
+const rowsSent = () => sent.filter(({ action }) => action === "rows");
+const error = () =>
+  document.querySelector<HTMLElement>("#content .result .error");
+
+it("途中でやめた接続の切り替えのあとも、前の接続のテーブルを示す", async () => {
+  const late = app.open({ connection: "other", schema: null, table: null });
+  await app.open({ connection: "shop", schema: null, table: "a" });
+  await late;
+  expect(cell(0, 1)).toBe("a1");
+});
+
+it("並べ替えと書き込みのあとでも、主キーの順の今の行を指す", async () => {
+  headers()[0]?.click();
+  await vi.waitFor(() => expect(headers()[0]?.textContent).toBe("id ↑"));
+  headers()[0]?.click();
+  await vi.waitFor(() => expect(cell(0, 1)).toBe("a2"));
+  expect(app.data.selection.sort).toEqual({ column: "id", descending: true });
+  db.exec("DELETE FROM a WHERE id = 1; INSERT INTO a VALUES (3, 'a3')");
+  expect(
+    await highlight({ connection: "shop", table: "a", row: 2, column: "name" }),
+  ).toBe(true);
+  expect(app.data.selection).toEqual({
+    sort: null,
+    filters: [],
+    value: { row: 2, column: "name", text: "a3", key: { id: "3" } },
+  });
+});
+
+it("並べ替えに失敗したら、前の並びのまま値を読む", async () => {
+  db.prepare("UPDATE a SET name = ? WHERE id = 1").run(`1${"x".repeat(2000)}`);
+  db.prepare("UPDATE a SET name = ? WHERE id = 2").run(`2${"x".repeat(2000)}`);
+  await app.refresh();
+  hold = ({ view, limit }) =>
+    (view as { sort?: object }).sort && limit !== 1
+      ? Promise.reject(new DOMException("", "AbortError"))
+      : undefined;
+  headers()[0]?.click();
+  await vi.waitFor(() => expect(error()?.hidden).toBe(false));
+  app.data.grid.select({ row: 0, column: 1 });
+  document
+    .querySelector("#content #cell-0-1")
+    ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  const pre = () => document.querySelector("#content .value pre")?.textContent;
+  await vi.waitFor(() => expect(pre()).toHaveLength(2001));
+  expect(pre()).toMatch(/^1x/);
+  expect(rowsSent().at(-1)?.body.view).toEqual({ key: ["id"] });
+});
+
+it("遅れて読めた値で、あとから開いた値を上書きしない", async () => {
+  db.exec("UPDATE a SET name = id || printf('%.2000c', 'x')");
+  await app.refresh();
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  hold = ({ offset, limit }) =>
+    limit === 1 && offset === 0 ? blocked : undefined;
+  const open = (row: number) => {
+    app.data.grid.select({ row, column: 1 });
+    document
+      .querySelector(`#content #cell-${row}-1`)
+      ?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+  };
+  const pre = () => document.querySelector("#content .value pre")?.textContent;
+  open(0);
+  open(1);
+  await vi.waitFor(() => expect(pre()).toMatch(/^2x/));
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(pre()).toMatch(/^2x/);
+});
+
+it("続きを読めなくても、あとで続きを読める", async () => {
+  db.exec(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300) INSERT INTO b SELECT i + 1, 'b' || i FROM n",
+  );
+  hold = ({ offset }) =>
+    offset === 200
+      ? Promise.reject(Object.assign(new Error(""), { code: "timeout" }))
+      : undefined;
+  await app.open({ table: "b" });
+  const { grid } = app.data;
+  grid.element.scrollTop = 28 * 200;
+  grid.draw();
+  await vi.waitFor(() => expect(error()?.hidden).toBe(false));
+  const count = rowsSent().length;
+  grid.draw();
+  expect(rowsSent()).toHaveLength(count);
+  hold = null;
+  await vi.waitFor(
+    () => {
+      grid.draw();
+      expect(grid.rows).toHaveLength(301);
+    },
+    { timeout: 5000, interval: 100 },
+  );
+  expect(error()?.hidden).toBe(true);
 });

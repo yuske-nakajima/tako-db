@@ -29,3 +29,14 @@ export function readLocation(text: string | null): Location {
     table: query.get("table"),
   };
 }
+
+/** 今の場所から移る。接続がなければ、初めの接続にする。 */
+export function moveLocation(
+  current: Location,
+  change: Partial<Location>,
+  names: string[],
+): Location {
+  const wanted = { ...current, ...change };
+  if (wanted.connection && names.includes(wanted.connection)) return wanted;
+  return { ...wanted, connection: names[0] ?? null, schema: null, table: null };
+}

@@ -276,6 +276,44 @@ describe("PostgreSQL の構造", () => {
   });
 });
 
+describe("PostgreSQL の分割と INCLUDE", () => {
+  const read = async (name: string) =>
+    (await driver().readSchema()).tables.find((table) => table.name === name);
+
+  it("分割したテーブルへの外部キーを、1 つだけ返す", async () => {
+    await server.run(`
+      CREATE SCHEMA parts;
+      CREATE TABLE parts.whole (id int PRIMARY KEY) PARTITION BY RANGE (id);
+      CREATE TABLE parts.one PARTITION OF parts.whole FOR VALUES FROM (0) TO (9);
+      CREATE TABLE parts.two PARTITION OF parts.whole FOR VALUES FROM (9) TO (19);
+      CREATE TABLE parts.child (id int REFERENCES parts.whole) PARTITION BY RANGE (id);
+      CREATE TABLE parts.child_one PARTITION OF parts.child FOR VALUES FROM (0) TO (9);
+    `);
+    try {
+      for (const name of ["child", "child_one"])
+        expect((await read(name))?.foreignKeys).toMatchObject([
+          { table: "whole", references: ["id"] },
+        ]);
+    } finally {
+      await server.run("DROP SCHEMA parts CASCADE");
+    }
+  });
+
+  it("INCLUDE の列を、主キーに数えない", async () => {
+    await server.run(
+      "CREATE SCHEMA inc; CREATE TABLE inc.inc (b int, a int, PRIMARY KEY (a) INCLUDE (b))",
+    );
+    try {
+      expect((await read("inc"))?.columns).toMatchObject([
+        { name: "b", primaryKey: 0 },
+        { name: "a", primaryKey: 1 },
+      ]);
+    } finally {
+      await server.run("DROP SCHEMA inc CASCADE");
+    }
+  });
+});
+
 describe("PostgreSQL のエラー", () => {
   it("接続先の情報を、エラーの文に入れない", async () => {
     const { admin } = server;

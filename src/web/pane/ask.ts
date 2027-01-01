@@ -1,24 +1,24 @@
 import { sendTakoMessage } from "@yuske-nakajima/tako-plugin-kit";
 import { button, element, isComposing, need } from "../dom.js";
 import { messages } from "../language.js";
+import type { Selection } from "./selection.js";
 
 /** 会話に送る値の長さ。 */
 const MAX_VALUE = 2000;
 
-export interface Place {
+export interface Place extends Selection {
   connection: string;
   table: string | null;
   sql: string | null;
-  value: { row: number; column: string; text: string } | null;
 }
 
 /** 会話に送る文。選んだ場所を、Claude がツールで読み直せる形で添える。 */
 export function askText(
   question: string,
-  { connection, table, sql, value }: Place,
+  { connection, table, sql, value, sort, filters }: Place,
 ): string {
-  const line = (label: string, text: string) =>
-    `- ${label}: ${JSON.stringify(text)}`;
+  const line = (label: string, content: unknown) =>
+    `- ${label}: ${JSON.stringify(content)}`;
   return [
     question.trim() || messages.askDefault,
     "",
@@ -26,9 +26,20 @@ export function askText(
     line(messages.connection, connection),
     ...(table ? [line(messages.askTable, table)] : []),
     ...(sql ? [line("SQL", sql)] : []),
+    ...(sort
+      ? [
+          `${line(messages.askSort, sort.column)} ${sort.descending ? "DESC" : "ASC"}`,
+        ]
+      : []),
+    ...filters.map(({ column, text }) =>
+      line(messages.askFilter, { [column]: text }),
+    ),
     ...(value
       ? [
           `- ${messages.askRow}: ${value.row}`,
+          ...(Object.keys(value.key).length > 0
+            ? [line(messages.askKey, value.key)]
+            : []),
           line(messages.column, value.column),
           line(messages.askValue, value.text.slice(0, MAX_VALUE)),
         ]

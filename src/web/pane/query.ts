@@ -55,7 +55,8 @@ export class QueryPanel {
     this.#history.open = false;
   }
 
-  async run(sql = this.#input.value): Promise<boolean> {
+  /** @param record 利用者が実行したクエリとして、履歴に残すか */
+  async run(sql = this.#input.value, record = true): Promise<boolean> {
     if (!this.#connection || sql.trim() === "") return false;
     this.#input.value = sql;
     this.sql = sql;
@@ -64,7 +65,7 @@ export class QueryPanel {
       connection: this.#connection,
       source: { sql },
       key: [],
-      record: true,
+      record,
     });
   }
 

@@ -6,7 +6,6 @@ import {
   DbError,
   DEFAULT_TIMEOUT,
   type Driver,
-  FULL_LENGTH,
   notRead,
   type RunOptions,
   SHORT_LENGTH,
@@ -100,7 +99,11 @@ async function run<T>(
 export function createSqlite(file: string): Driver {
   return {
     readSchema: (options) => run<Schema>(file, { kind: "schema" }, options),
-    read: async (source, view, { offset, limit, full, ...options }) =>
+    read: async (
+      source,
+      view,
+      { offset, limit, maxLength = SHORT_LENGTH, ...options },
+    ) =>
       run<Rows>(
         file,
         {
@@ -108,7 +111,7 @@ export function createSqlite(file: string): Driver {
           ...buildStatement(source, view, () => "?", "LIKE"),
           offset,
           limit,
-          maxLength: full ? FULL_LENGTH : SHORT_LENGTH,
+          maxLength,
         },
         options,
       ),

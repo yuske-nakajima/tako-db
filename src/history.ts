@@ -75,14 +75,29 @@ export class History {
     }
   }
 
+  /** 接続の名前が変わったら履歴も移し、接続を外したら消す。 */
+  async move(from: string, to: string | null): Promise<void> {
+    const entries = await this.#read();
+    if (!entries.some(({ connection }) => connection === from)) return;
+    await this.#write(
+      entries.flatMap((entry) => {
+        if (entry.connection !== from) return [entry];
+        return to === null ? [] : [{ ...entry, connection: to }];
+      }),
+    );
+  }
+
   async #trim(): Promise<void> {
     const { size } = await stat(this.#file);
-    if (size <= MAX_BYTES) return;
-    const kept = (await this.#read()).slice(-MAX_KEPT);
+    if (size > MAX_BYTES)
+      await this.#write((await this.#read()).slice(-MAX_KEPT));
+  }
+
+  async #write(entries: HistoryEntry[]): Promise<void> {
     const draft = `${this.#file}.${process.pid}`;
     await writeFile(
       draft,
-      kept.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
+      entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
       { mode: 0o600 },
     );
     await rename(draft, this.#file);

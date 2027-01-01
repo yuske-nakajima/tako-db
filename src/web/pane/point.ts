@@ -30,19 +30,20 @@ async function open(app: App, target: Target): Promise<HTMLElement | null> {
   if ("sql" in target) {
     if (!(await app.open({ connection, tab: "query" }))) return null;
     if (app.location.connection !== connection) return null;
-    if (app.query.sql !== target.sql) {
-      // ツールの許可を通っていない SQL を、指し示しで実行させない
-      const entries = await app.query.readHistory();
-      if (!entries.some(({ sql, error }) => sql === target.sql && !error))
-        return null;
-      if (!(await app.query.run(target.sql))) return null;
-    }
+    // ツールの許可を通っていない SQL を、指し示しで実行させない
+    const entries = await app.query.readHistory();
+    if (!entries.some(({ sql, error }) => sql === target.sql && !error))
+      return null;
+    // 行の番号は、並べ替えのない今のデータで数える
+    if (!(await app.query.run(target.sql, false))) return null;
     return findCell(app.query.result, target);
   }
   const { schema, table, column, row } = target;
   // 列だけなら、型やキーの見える構造を開く
   const tab = row === undefined && column !== undefined ? "structure" : "data";
   const find = async () => {
+    // 行の番号は、主キーの順に並んだ今のデータで数える
+    app.forgetData();
     const places = schema === undefined ? [null, "public"] : [schema];
     for (const place of places) {
       await app.open({ connection, schema: place, table, tab }, true);

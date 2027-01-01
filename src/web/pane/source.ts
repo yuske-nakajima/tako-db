@@ -1,6 +1,7 @@
-import type { Cell, Source, View } from "../../messages.js";
+import type { Cell, Source, Table, View } from "../../messages.js";
 import { element } from "../dom.js";
 import type { Position } from "../grid.js";
+import { pickFull } from "../same-row.js";
 import { readRows, request } from "./request.js";
 
 /** 表に示すもの。 */
@@ -12,15 +13,29 @@ export interface ResultSource {
   record: boolean;
 }
 
+export const tableSource = (
+  connection: string,
+  table: Table,
+): ResultSource => ({
+  connection,
+  source: { table: table.name, schema: table.schema },
+  key: table.columns
+    .filter(({ primaryKey }) => primaryKey > 0)
+    .sort((one, other) => one.primaryKey - other.primaryKey)
+    .map(({ name }) => name),
+  record: false,
+});
+
 /** 一覧で切った値は、その行だけを読み直す。 */
 export async function readFull(
   { connection, source }: ResultSource,
   view: View,
   { row, column }: Position,
-  cell: Cell,
+  shown: Cell[],
 ): Promise<Cell> {
+  const cell = shown[column] ?? null;
   if (cell === null || typeof cell !== "object") return cell;
-  const { rows } = await readRows({
+  const page = await readRows({
     connection,
     source,
     view,
@@ -28,7 +43,10 @@ export async function readFull(
     limit: 1,
     full: true,
   });
-  return rows[0]?.[column] ?? null;
+  const full = pickFull(shown, page, column);
+  if (full === undefined)
+    throw Object.assign(new Error("行が変わっています"), { code: "moved" });
+  return full;
 }
 
 /** tako の枠はダウンロードを許さないので、新しいタブで受け取る。 */
