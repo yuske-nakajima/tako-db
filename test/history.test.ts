@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -141,4 +141,16 @@ it("あとで失敗した SQL も、1 度動いていれば指し示せる", asy
     hasRun: false,
     lastAt: 0,
   });
+});
+
+it("記録を読めないときに、前の記録を消さない", async () => {
+  const log = path.join(directory, "history.jsonl");
+  const entry = { connection: "shop", by: "user", error: null } as const;
+  await history.add({ ...entry, sql: "x".repeat(600_000), at: 1 });
+  // 書き足せるが、読めない
+  chmodSync(log, 0o200);
+  await history.add({ ...entry, sql: "y".repeat(600_000), at: 2 });
+  await history.move("other", null);
+  chmodSync(log, 0o600);
+  expect(statSync(log).size).toBeGreaterThan(1_200_000);
 });

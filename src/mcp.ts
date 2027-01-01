@@ -144,7 +144,7 @@ export function createMcpServer(directory: string): McpServer {
     {
       title: "Change a database",
       description:
-        "Runs one SQL statement that changes data or the schema, in a transaction, and returns the number of affected rows (null if the database does not report it). Dropping a SQLite table keeps the rows that reference it. The user approves every call after seeing the connection's name and the SQL. Works only on connections whose writable is true.",
+        "Runs one SQL statement that changes data or the schema, in a transaction, and returns the number of affected rows (null if the database does not report it). related, if present, counts other rows changed by triggers or foreign keys. Dropping a SQLite table keeps the rows that reference it. The user approves every call after seeing the connection's name and the SQL. Works only on connections whose writable is true.",
       inputSchema: z.object({ connection, sql: statement }),
       annotations: {
         readOnlyHint: false,

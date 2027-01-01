@@ -40,8 +40,8 @@ export class App {
   });
   #connections: ConnectionInfo[] = [];
   #schema: Schema | null = null;
-  /** 構造を読んだ接続。 */
-  #loaded: string | null = null;
+  /** 構造を読んだ接続。接続がなければ null、読み直すなら undefined。 */
+  #loaded: string | null | undefined;
   #schemaAt = 0;
   #turn = 0;
   location: Location = {
@@ -97,7 +97,7 @@ export class App {
     try {
       if (this.#loaded !== wanted.connection) {
         this.#schema = null;
-        this.#loaded = null;
+        this.#loaded = undefined;
         this.data.clear();
         this.#list.show(null);
         this.#hint(messages.loading);
@@ -159,7 +159,7 @@ export class App {
 
   /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
   forget(lastAt: number): void {
-    if (this.#schemaAt <= lastAt) this.#loaded = null;
+    if (this.#schemaAt <= lastAt) this.#loaded = undefined;
     this.data.forget(lastAt);
   }
 
@@ -171,7 +171,7 @@ export class App {
       this.fail(error);
       return;
     }
-    this.#loaded = null;
+    this.#loaded = undefined;
     await this.open({}, true);
   }
 
@@ -185,7 +185,7 @@ export class App {
     await this.#readConnections().catch((error) => this.fail(error));
     // 同じ名前のまま、別のデータベースに変わっていることがある
     this.query.reset(null);
-    this.#loaded = null;
+    this.#loaded = undefined;
     await this.open(
       current && name === current.name
         ? { connection: name }

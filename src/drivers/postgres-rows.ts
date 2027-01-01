@@ -2,7 +2,7 @@ import type { FieldDef } from "pg";
 import type { Cell } from "../messages.js";
 import { tooLarge } from "./driver.js";
 import type { Query } from "./postgres-session.js";
-import { MAX_RESULT, sizeOfRow } from "./result-size.js";
+import { cut, MAX_RESULT, sizeOfRow } from "./result-size.js";
 
 const BOOLEAN = 16;
 const BYTEA = 17;
@@ -23,11 +23,11 @@ function toCell(value: string | null, type: number, maxLength: number): Cell {
   if (type === BYTEA)
     // \x に続く 16 進数
     return {
-      hex: value.slice(2, 2 + maxLength * 2),
+      hex: cut(value.slice(2), maxLength * 2),
       bytes: (value.length - 2) / 2,
     };
   return value.length > maxLength
-    ? { text: value.slice(0, maxLength), length: value.length }
+    ? { text: cut(value, maxLength), length: value.length }
     : value;
 }
 

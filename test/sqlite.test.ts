@@ -447,3 +447,34 @@ it("SQLite: 大きすぎる結果は、集めるのをやめる", async () => {
     ),
   ).rejects.toMatchObject({ code: "too-large" });
 });
+
+it("SQLite: 大きな整数を返す書き込みも、確定する", async () => {
+  const driver = createSqlite(file);
+  expect(
+    await driver.write(
+      "INSERT INTO customers VALUES (1234567890123456789, 'c', NULL) RETURNING id",
+    ),
+  ).toEqual({ affected: 1 });
+  expect((await read("SELECT max(id) FROM customers")).rows).toEqual([
+    ["1234567890123456789"],
+  ]);
+});
+
+it("SQLite: 文が変えた行と、連動して変わった行を分けて数える", async () => {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE parent (id INTEGER PRIMARY KEY);
+    CREATE TABLE child (parent REFERENCES parent ON DELETE CASCADE);
+    INSERT INTO parent VALUES (1), (2);
+    INSERT INTO child VALUES (1), (1), (1);
+  `);
+  db.close();
+  const driver = createSqlite(file);
+  expect(await driver.write("DELETE FROM parent WHERE id = 1")).toEqual({
+    affected: 1,
+    related: 3,
+  });
+  expect(await driver.write("DELETE FROM parent WHERE id = 2")).toEqual({
+    affected: 1,
+  });
+});

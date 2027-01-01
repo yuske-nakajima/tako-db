@@ -6,6 +6,7 @@ import {
   type RunOptions,
   stopped,
 } from "./driver.js";
+import { connectError, queryError } from "./postgres-errors.js";
 
 const CONNECT_MS = 10_000;
 /** 止める要求を送ってから、接続ごと切るまでの時間。 */
@@ -34,54 +35,6 @@ function createClient(connection: PostgresConnection): Client {
   // 切れた接続は、実行中のクエリの失敗として届く。ここで受けないとプロセスが落ちる
   client.on("error", () => {});
   return client;
-}
-
-const codeOf = (error: unknown) =>
-  String((error as { code?: unknown } | null)?.code ?? "");
-
-/** 元の文には、ホスト、ユーザー、データベースの名前が入る。 */
-function connectError(error: unknown): DbError {
-  const reason = (() => {
-    switch (codeOf(error)) {
-      case "28P01":
-      case "28000":
-        return "The server rejected the sign-in.";
-      case "3D000":
-        return "The database does not exist.";
-      case "53300":
-        return "The server has too many connections.";
-      case "ENOTFOUND":
-      case "EAI_AGAIN":
-        return "The host was not found.";
-      case "ECONNREFUSED":
-        return "The server refused the connection.";
-      default:
-        return /ssl|certificate/i.test((error as Error).message)
-          ? "The SSL setting does not match the server."
-          : /password/i.test((error as Error).message)
-            ? "The server rejected the sign-in."
-            : "The server did not answer.";
-    }
-  })();
-  return new DbError("connect", `Could not connect. ${reason}`);
-}
-
-/** データベースのエラーの文から、接続先の情報を消す。 */
-function queryError(error: unknown, connection: PostgresConnection): DbError {
-  const { host, user, password } = connection;
-  const message = [password, host, user]
-    .filter((word) => word !== "")
-    .reduce(
-      (text, word) => {
-        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        return text.replace(
-          new RegExp(`(?<![\\w])${escaped}(?![\\w])`, "g"),
-          "***",
-        );
-      },
-      (error as Error).message,
-    );
-  return new DbError("query", message);
 }
 
 /** 接続を閉じる。サーバーが応えないときは、待たずに切る。 */
@@ -127,6 +80,8 @@ export async function withSession<T>(
   const client = createClient(connection);
   let pid: string | null = null;
   let reason: DbError | null = null;
+  /** 送った文のすべて。 */
+  let sent = "";
   let cutting: NodeJS.Timeout | undefined;
   let cancelling: Promise<void> | undefined;
   let isCut = false;
@@ -160,6 +115,8 @@ export async function withSession<T>(
   };
   const query: Query = async (text, values = []) => {
     if (reason) throw reason;
+    sent += `${text}
+`;
     const config: QueryArrayConfig & { queryMode: "extended" } = {
       text,
       values,
@@ -186,7 +143,7 @@ export async function withSession<T>(
       return await action(query, finish);
     } catch (error) {
       if (error instanceof DbError) throw error;
-      throw reason ?? queryError(error, connection);
+      throw reason ?? queryError(error, connection, sent);
     }
   } finally {
     clearTimeout(timer);

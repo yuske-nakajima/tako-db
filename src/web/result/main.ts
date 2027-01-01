@@ -6,10 +6,11 @@ import {
 } from "@modelcontextprotocol/ext-apps";
 import type { Cell, Rows, View } from "../../messages.js";
 import { cellText, copyCell, cutNote } from "../cell.js";
-import { need } from "../dom.js";
+import { button, need } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { isJapanese, messages } from "../language.js";
 import { pickFull } from "../same-row.js";
+import { readBrief } from "./brief.js";
 
 /** 続きを読めなかったあと、次に試すまでの時間。 */
 const RETRY_MS = 1000;
@@ -26,6 +27,8 @@ let turn = 0;
 let isReading = false;
 let opening = 0;
 let failedAt = 0;
+/** Claude に返した行だけを見せている。続きを読むと、SQL がもう 1 度動く。 */
+let isBrief = false;
 
 async function read(
   offset: number,
@@ -49,6 +52,22 @@ async function read(
   return JSON.parse(text);
 }
 
+function show(page: Rows, offset: number): void {
+  more = page.more;
+  next.hidden = !(isBrief && more);
+  if (offset === 0)
+    grid.setColumns(page.columns, page.rows, sort ? { sort } : {});
+  grid.setRows(
+    offset === 0 ? page.rows : [...grid.rows, ...page.rows],
+    offset > 0,
+  );
+  if (grid.rows.length > 0 || !more)
+    status.textContent =
+      grid.rows.length === 0
+        ? messages.noRows
+        : messages.rows(grid.rows.length, more);
+}
+
 async function load(offset: number, order = sort): Promise<void> {
   const now = ++turn;
   isReading = true;
@@ -56,18 +75,9 @@ async function load(offset: number, order = sort): Promise<void> {
   try {
     const page = await read(offset, order);
     if (now !== turn) return;
-    more = page.more;
     sort = order;
-    if (offset === 0)
-      grid.setColumns(page.columns, page.rows, sort ? { sort } : {});
-    grid.setRows(
-      offset === 0 ? page.rows : [...grid.rows, ...page.rows],
-      offset > 0,
-    );
-    status.textContent =
-      grid.rows.length === 0
-        ? messages.noRows
-        : messages.rows(grid.rows.length, more);
+    isBrief = false;
+    show(page, offset);
   } catch (error) {
     if (now !== turn) return;
     failedAt = Date.now();
@@ -94,8 +104,9 @@ const grid = new Grid({
   onSort: (next) => void load(0, next ?? null),
   onMore: () => {
     // 失敗の知らせを出すと表の高さが変わり、すぐにまた呼ばれる
-    if (more && !isReading && Date.now() - failedAt > RETRY_MS)
-      void load(grid.rows.length);
+    if (!more || isReading || Date.now() - failedAt <= RETRY_MS) return;
+    // 利用者が動かすまでは、SQL をもう 1 度動かさない
+    if (!isBrief || grid.element.scrollTop > 0) void load(grid.rows.length);
   },
   onSelect: () => {
     opening += 1;
@@ -122,7 +133,11 @@ const grid = new Grid({
       })
       .catch(fail),
 });
+const next = button(messages.readMore, () => void load(grid.rows.length));
+next.id = "next";
+next.hidden = true;
 document.body.prepend(grid.element);
+status.after(next);
 
 function applyContext({ theme, styles }: Partial<McpUiHostContext>) {
   if (theme) applyDocumentTheme(theme);
@@ -135,10 +150,14 @@ app.addEventListener("toolinput", ({ arguments: input = {} }) => {
 });
 app.addEventListener("toolresult", ({ content, isError }) => {
   const [item] = content ?? [];
+  const text = item?.type === "text" ? item.text : "";
   if (isError) {
     grid.element.hidden = true;
-    status.textContent = item?.type === "text" ? item.text : messages.failed;
-  } else if (source) void load(0);
+    status.textContent = text || messages.failed;
+    return;
+  }
+  isBrief = true;
+  show(readBrief(text), 0);
 });
 
 await app.connect();

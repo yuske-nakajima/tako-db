@@ -30,6 +30,8 @@ export interface Rows {
 export interface Written {
   /** 影響した行数。行を変えない文なら 0。データベースが返さなければ null。 */
   affected: number | null;
+  /** トリガーや外部キーの指定で、連動して変わった行数。なければ省く。 */
+  related?: number;
 }
 
 export interface Column {

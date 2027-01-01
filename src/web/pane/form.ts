@@ -46,6 +46,10 @@ function toConnection(values: Values, writable: boolean): object {
   };
 }
 
+/** 通信がこのマシンの外に出ないホスト。 */
+const isLocal = (host: string) =>
+  /^(?:localhost|127\.[\d.]+|::1|\/.*|)$/i.test(host.trim());
+
 /**
  * 接続を足すか編集する。
  * @returns 保存した接続の名前。外したら null、やめたら undefined
@@ -62,6 +66,23 @@ export function editConnection(
       ],
       current?.kind ?? "sqlite",
     );
+    const host = text(old?.host ?? "localhost");
+    const ssl = choice(
+      [
+        ["disable", messages.sslDisable],
+        ["require", messages.sslRequire],
+        ["verify", messages.sslVerify],
+      ],
+      old?.ssl ?? "disable",
+    );
+    // 離れたホストには、そのままの文字でパスワードと行を送らない
+    let isChosen = old !== null;
+    ssl.addEventListener("change", () => {
+      isChosen = true;
+    });
+    host.addEventListener("input", () => {
+      if (!isChosen) ssl.value = isLocal(host.value) ? "disable" : "require";
+    });
     const password = text("", "password");
     password.autocomplete = "new-password";
     if (old?.hasPassword) password.placeholder = messages.passwordKept;
@@ -80,24 +101,12 @@ export function editConnection(
         "file",
         "sqlite",
       ),
-      field(messages.host, text(old?.host ?? "localhost"), "host", "server"),
+      field(messages.host, host, "host", "server"),
       field(messages.port, text(String(old?.port ?? 5432)), "port", "server"),
       field(messages.database, text(old?.database), "database", "server"),
       field(messages.user, text(old?.user), "user", "server"),
       field(messages.password, password, "password", "server"),
-      field(
-        messages.ssl,
-        choice(
-          [
-            ["disable", messages.sslDisable],
-            ["require", messages.sslRequire],
-            ["verify", messages.sslVerify],
-          ],
-          old?.ssl ?? "disable",
-        ),
-        "ssl",
-        "server",
-      ),
+      field(messages.ssl, ssl, "ssl", "server"),
       element("p", { className: "hint server" }, messages.readerHint),
       element(
         "label",

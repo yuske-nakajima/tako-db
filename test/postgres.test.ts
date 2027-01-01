@@ -431,4 +431,12 @@ describe("PostgreSQL のエラー", () => {
         !error.message.includes("admin_user"),
     );
   });
+
+  it("SQL に書いた名前は隠さず、パスワードを言い当てたかも教えない", async () => {
+    const { user, password } = server.admin;
+    for (const name of [user, password, "other"])
+      await expect(read(`SELECT * FROM "${name}"`)).rejects.toThrow(
+        `relation "${name}" does not exist`,
+      );
+  });
 });

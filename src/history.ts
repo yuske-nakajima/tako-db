@@ -46,7 +46,13 @@ export class History {
   }
 
   async #read(): Promise<HistoryEntry[]> {
-    const text = await readFile(this.#file, "utf8").catch(() => "");
+    const text = await readFile(this.#file, "utf8").catch(
+      (error: NodeJS.ErrnoException) => {
+        // ほかの失敗を空とみなすと、次に詰めるときに記録が消える
+        if (error.code === "ENOENT") return "";
+        throw error;
+      },
+    );
     return text.split("\n").flatMap((line) => {
       try {
         return line ? [JSON.parse(line) as HistoryEntry] : [];

@@ -84,15 +84,19 @@ const askToCommit = () =>
   });
 
 async function write(db: DatabaseSync, sql: string): Promise<Written> {
-  const count = () =>
-    Number(db.prepare("SELECT total_changes() AS count").get()?.count);
+  const count = (name: "changes" | "total_changes") =>
+    Number(db.prepare(`SELECT ${name}() AS count`).get()?.count);
   db.exec("BEGIN IMMEDIATE");
-  const before = count();
-  prepare(db, sql).all();
-  const affected = count() - before;
+  const statement = prepare(db, sql);
+  // RETURNING が大きな整数を返すと、数のままでは失敗する
+  statement.setReadBigInts(true);
+  statement.all();
+  const all = count("total_changes");
+  // 行を変えない文なら、どちらも 0 のまま
+  const affected = count("changes");
   await askToCommit();
   db.exec("COMMIT");
-  return { affected };
+  return { affected, ...(all > affected ? { related: all - affected } : {}) };
 }
 
 function connect(

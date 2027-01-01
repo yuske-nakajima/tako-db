@@ -36,8 +36,19 @@ body {
   color: var(--db-muted);
 }
 
-#value {
+#next {
   order: 3;
+  align-self: flex-start;
+  margin: 4px 0 0;
+  border: 1px solid var(--db-border);
+  border-radius: 4px;
+  background: var(--db-surface);
+  color: inherit;
+  font: inherit;
+}
+
+#value {
+  order: 4;
   max-height: 120px;
   margin: 4px 0 0;
   overflow: auto;

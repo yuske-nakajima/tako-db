@@ -21,7 +21,11 @@ let server: Server;
 let app: App;
 let db: DatabaseSync;
 let history: History;
-let sent: { action: string; body: Record<string, unknown> }[];
+let sent: {
+  action: string;
+  body: Record<string, unknown>;
+  signal: AbortSignal | null | undefined;
+}[];
 /** 返事を画面に渡す前に待たせる。 */
 let hold: ((body: Record<string, unknown>) => Promise<void> | undefined) | null;
 
@@ -58,7 +62,11 @@ beforeEach(async () => {
   hold = null;
   vi.stubGlobal("fetch", async (address: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
-    sent.push({ action: address.replace("/api/", ""), body });
+    sent.push({
+      action: address.replace("/api/", ""),
+      body,
+      signal: init.signal,
+    });
     // jsdom の signal は、node の fetch に渡せない
     const response = await real(`${origin}${address}`, {
       method: "POST",
@@ -387,4 +395,51 @@ it("同じ名前の列があるクエリを並べ替えても、列の名前を�
   headers()[1]?.click();
   await vi.waitFor(() => expect(headers()[1]?.textContent).toBe("id ↑"));
   expect(headers()[0]?.textContent).toBe("id");
+});
+
+it("離れたテーブルの行を、数え続けない", async () => {
+  db.exec(
+    "INSERT INTO b WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < 500) SELECT i, 'b' FROM n",
+  );
+  await app.open({ table: "b" });
+  const counts = sent.filter(({ action }) => action === "count");
+  expect(counts).toHaveLength(1);
+  expect(counts[0]?.signal?.aborted).toBe(false);
+  await app.open({ table: "a" });
+  expect(counts[0]?.signal?.aborted).toBe(true);
+});
+
+it("接続をすべて外したら、テーブルの一覧を消し、足し方を示す", async () => {
+  for (const connection of ["shop", "other"])
+    await fetch("/api/remove", {
+      method: "POST",
+      body: JSON.stringify({ connection }),
+    });
+  await app.refresh();
+  expect(document.querySelector("#tables")?.textContent).toBe("No tables");
+  expect(document.querySelector("#content")?.textContent).toMatch(
+    /SQLite .*PostgreSQL/,
+  );
+});
+
+it("離れたホストへの新しい接続は、暗号化を選んでおく", async () => {
+  HTMLDialogElement.prototype.showModal = () => {};
+  const { editConnection } = await import("../../src/web/pane/form.js");
+  void editConnection(null);
+  const field = (name: string) =>
+    document.querySelector<HTMLInputElement>(`dialog [name=${name}]`);
+  const host = field("host");
+  const ssl = field("ssl");
+  const type = (value: string) => {
+    if (host) host.value = value;
+    host?.dispatchEvent(new Event("input"));
+    return ssl?.value;
+  };
+  expect(ssl?.value).toBe("disable");
+  expect(type("db.example")).toBe("require");
+  expect(type("127.0.0.1")).toBe("disable");
+  if (ssl) ssl.value = "verify";
+  ssl?.dispatchEvent(new Event("change"));
+  expect(type("other.example")).toBe("verify");
+  document.querySelector("dialog")?.remove();
 });

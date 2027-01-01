@@ -8,6 +8,7 @@ import { Connections } from "../src/connections.js";
 import { History } from "../src/history.js";
 import { createMcpServer } from "../src/mcp.js";
 import { describeTables } from "../src/mcp-parts.js";
+import { readBrief } from "../src/web/result/brief.js";
 
 let directory: string;
 let file: string;
@@ -141,6 +142,17 @@ describe("ツール", () => {
     expect(result.rowCount).toBe("more than 1000");
     expect(result.rows).toHaveLength(50);
     expect(result.rows[0][1]).toEqual({ text: "x".repeat(200), length: 900 });
+    // tako は、2 万文字を超えた分を切って表に渡す
+    const wide = await call("query", {
+      connection: "shop",
+      sql: many.replace("i, ", "i, printf('%.900c', 'y'), "),
+    });
+    expect(JSON.stringify(wide).length).toBeLessThan(20_000);
+    expect(readBrief(JSON.stringify(wide))).toMatchObject({
+      columns: wide.columns,
+      rows: wide.rows,
+      more: true,
+    });
     const view = await call("read_rows", {
       connection: "shop",
       sql: many,
@@ -196,5 +208,19 @@ describe("ツール", () => {
       { sql: "SELECT x", by: "claude", error: "no such column: x" },
       { sql: "SELECT 1", by: "claude", error: null },
     ]);
+  });
+});
+
+it("Claude に返した文を、表の行にする", () => {
+  const columns = [{ name: "a", type: "" }];
+  const text = (rowCount: number | string) =>
+    JSON.stringify({ columns, rows: [[1]], rowCount });
+  expect(readBrief(text(1))).toEqual({ columns, rows: [[1]], more: false });
+  expect(readBrief(text(2)).more).toBe(true);
+  expect(readBrief(text("more than 1000")).more).toBe(true);
+  expect(readBrief(text(1).slice(0, 20))).toEqual({
+    columns: [],
+    rows: [],
+    more: true,
   });
 });

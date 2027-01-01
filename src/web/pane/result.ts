@@ -22,6 +22,7 @@ export class ResultPanel {
   readonly #tools: HTMLElement;
   readonly element: HTMLElement;
   #total: number | null = null;
+  #counting = new AbortController();
   readonly #loader = new RowLoader({
     onStart: () => {
       this.#stop.hidden = false;
@@ -98,6 +99,7 @@ export class ResultPanel {
   }
 
   clear(): void {
+    this.#counting.abort();
     this.#loader.clear();
     this.#empty();
     this.element.hidden = true;
@@ -119,6 +121,7 @@ export class ResultPanel {
 
   /** @returns 読めたら true */
   async show(source: ResultSource): Promise<boolean> {
+    this.#counting.abort();
     this.#total = null;
     this.element.hidden = false;
     this.#empty();
@@ -129,11 +132,13 @@ export class ResultPanel {
 
   async #count(wanted: ResultSource): Promise<void> {
     if (!("table" in wanted.source) || !this.#loader.more) return;
+    this.#counting = new AbortController();
     try {
-      const { count } = await request<{ count: number }>("count", {
-        connection: wanted.connection,
-        ...wanted.source,
-      });
+      const { count } = await request<{ count: number }>(
+        "count",
+        { connection: wanted.connection, ...wanted.source },
+        this.#counting.signal,
+      );
       if (this.#loader.source !== wanted) return;
       this.#total = count;
       this.#showStatus();

@@ -45,6 +45,7 @@ export const ENGLISH = {
   copied: "Copied",
   notCopied: "Could not copy",
   loading: "Loading…",
+  readMore: "Read more rows",
   rows: (count: number, more: boolean) =>
     `${count.toLocaleString("en")}${more ? "+" : ""} rows`,
   rowsOf: (count: number, total: number) =>

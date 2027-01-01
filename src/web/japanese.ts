@@ -48,6 +48,7 @@ export const JAPANESE: Messages = {
   copy: "コピー",
   copied: "コピーしました",
   notCopied: "コピーできませんでした",
+  readMore: "続きを読む",
   loading: "読み込み中…",
   rows: (count, more) =>
     `${count.toLocaleString("ja")} 行${more ? "以上" : ""}`,

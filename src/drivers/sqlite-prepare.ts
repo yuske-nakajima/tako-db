@@ -1,5 +1,6 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import type { Cell } from "../messages.js";
+import { cut } from "./result-size.ts";
 import { trimStart } from "./sql-tokens.ts";
 
 export class Refused extends Error {
@@ -65,7 +66,7 @@ export function toCell(value: unknown, maxLength: number): Cell {
     return Number.isFinite(value) ? value : String(value);
   if (typeof value === "string")
     return value.length > maxLength
-      ? { text: value.slice(0, maxLength), length: value.length }
+      ? { text: cut(value, maxLength), length: value.length }
       : value;
   return null;
 }

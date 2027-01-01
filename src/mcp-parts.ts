@@ -9,6 +9,8 @@ const MAX_ROWS = 50;
 const MAX_TABLES = 200;
 /** Claude Code が 1 度に受け取れる長さに収める。 */
 const MAX_TEXT = 32 * 1024;
+/** tako は、これより長い文を途中で切って、結果の表に渡す。 */
+const MAX_BRIEF = 19_000;
 const MAX_CELL = 200;
 
 /** 誤りは、エージェントが直せるよう理由を返す。 */
@@ -47,20 +49,23 @@ function shorten(cell: Cell): Cell {
 }
 
 /** 受け取れる長さまでの、先頭の項目。1 つ目は必ず残す。 */
-function takeFitting<T>(items: T[]): T[] {
+function takeFitting<T>(items: T[], limit = MAX_TEXT): T[] {
   let length = 0;
   const end = items.findIndex((item, index) => {
-    length += JSON.stringify(item).length;
-    return length > MAX_TEXT && index > 0;
+    length += JSON.stringify(item).length + 1;
+    return length > limit && index > 0;
   });
   return end === -1 ? items : items.slice(0, end);
 }
 
-/** 件数と、先頭の一部だけにする。残りは画面で見られる。 */
+/** 件数と、先頭の一部だけにする。結果の表も、まずこれを見せる。 */
 export function toBrief({ columns, rows, more }: Rows) {
   return {
     columns,
-    rows: takeFitting(rows.slice(0, MAX_ROWS).map((row) => row.map(shorten))),
+    rows: takeFitting(
+      rows.slice(0, MAX_ROWS).map((row) => row.map(shorten)),
+      MAX_BRIEF - JSON.stringify(columns).length,
+    ),
     rowCount: more ? `more than ${rows.length}` : rows.length,
   };
 }
