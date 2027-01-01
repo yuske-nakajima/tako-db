@@ -1,5 +1,5 @@
 import type { Cell } from "../../messages.js";
-import { cellText } from "../cell.js";
+import { cellText, cutNote } from "../cell.js";
 import { button, copyText, element } from "../dom.js";
 import { messages } from "../language.js";
 
@@ -65,6 +65,7 @@ export class ValuePanel {
         "header",
         {},
         element("strong", {}, name),
+        element("span", { className: "hint" }, cutNote(cell) ?? ""),
         button(messages.copy, () => void copyText(text)),
         close,
       ),

@@ -123,10 +123,8 @@ it("変換の途中では絞り込まず、欄の入力を読み直しで消さ�
   expect(events.onFilter).not.toHaveBeenCalled();
   input.value = "日";
   input.dispatchEvent(new CompositionEvent("compositionend"));
-  expect(events.onFilter).toHaveBeenCalledWith([
-    { column: "name", text: "日" },
-  ]);
-  head({ filters: [{ column: "name", text: "日" }] });
+  expect(events.onFilter).toHaveBeenCalledWith([{ column: 1, text: "日" }]);
+  head({ filters: [{ column: 1, text: "日" }] });
   expect(document.activeElement).toBe(input);
   vi.useRealTimers();
 });

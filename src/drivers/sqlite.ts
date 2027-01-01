@@ -12,8 +12,8 @@ import {
   stopped,
   tooMany,
 } from "./driver.js";
-import type { Answer, Job, Task } from "./sqlite-process.js";
-import { buildStatement } from "./statement.js";
+import type { Answer, Job, Ready, Task } from "./sqlite-process.js";
+import { buildStatement, rename } from "./statement.js";
 
 const PROGRAM = fileURLToPath(
   new URL(
@@ -53,6 +53,7 @@ async function run<T>(
       stdio: ["ignore", "ignore", "ignore", "ipc"],
     });
     let isSettled = false;
+    let isCommitting = false;
     const settle = (action: () => void) => {
       isSettled = true;
       clearTimeout(timer);
@@ -76,16 +77,33 @@ async function run<T>(
     };
     const timer = setTimeout(stop, timeout);
     signal?.addEventListener("abort", stop, { once: true });
-    child.once("message", (answer: Answer) =>
+    child.on("message", (answer: Answer | Ready) => {
+      if (isSettled) return;
+      if ("isReady" in answer) {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", stop);
+        isCommitting = true;
+        child.send("commit", (error) => {
+          if (error) fail();
+        });
+        return;
+      }
       settle(() => {
         if ("value" in answer) resolve(answer.value as T);
         else reject(toError(answer, file));
-      }),
-    );
+      });
+    });
     const fail = () => {
       if (isSettled) return;
       settle(() =>
-        reject(new DbError("query", "SQLite stopped unexpectedly.")),
+        reject(
+          new DbError(
+            "query",
+            isCommitting
+              ? "SQLite stopped while committing. Read the data to see whether it changed."
+              : "SQLite stopped unexpectedly.",
+          ),
+        ),
       );
     };
     child.once("error", fail);
@@ -103,18 +121,26 @@ export function createSqlite(file: string): Driver {
       source,
       view,
       { offset, limit, maxLength = SHORT_LENGTH, ...options },
-    ) =>
-      run<Rows>(
+    ) => {
+      const { names, ...statement } = buildStatement(
+        source,
+        view,
+        () => "?",
+        "LIKE",
+      );
+      const rows = await run<Rows>(
         file,
         {
           kind: "read",
-          ...buildStatement(source, view, () => "?", "LIKE"),
+          ...statement,
           offset,
           limit,
           maxLength,
         },
         options,
-      ),
+      );
+      return rename(rows, names);
+    },
     write: (sql, options) =>
       run<Written>(file, { kind: "write", sql }, options),
   };

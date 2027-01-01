@@ -69,3 +69,30 @@ it("CSV では、長い値を切らない", async () => {
     1_500_000,
   );
 });
+
+it("同時に名前を変えて記録しても、履歴を落とさない", async () => {
+  const add = (sql: string) =>
+    history.add({ connection: "other", sql, at: 2, by: "user", error: null });
+  await Promise.all([
+    save("new name", "shop"),
+    ...Array.from({ length: 50 }, (_, index) => add(`SELECT ${index}`)),
+    history.move("other", "moved"),
+  ]);
+  expect(await sqls("new name")).toEqual(["SELECT 'shop'"]);
+  const all = [...(await sqls("other")), ...(await sqls("moved"))];
+  expect(all).toHaveLength(51);
+});
+
+it("あとで失敗した SQL も、1 度動いていれば指し示せる", async () => {
+  const entry = { connection: "shop", sql: "SELECT 1", at: 5 };
+  await history.add({ ...entry, by: "claude", error: null });
+  await history.add({ ...entry, at: 9, by: "user", error: "stopped" });
+  expect(await history.check("shop", "SELECT 1")).toEqual({
+    hasRun: true,
+    lastAt: 5,
+  });
+  expect(await history.check("other", "SELECT 1")).toEqual({
+    hasRun: false,
+    lastAt: 0,
+  });
+});

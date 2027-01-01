@@ -10,6 +10,7 @@ import { Connections } from "../../src/connections.js";
 import { createHandler } from "../../src/handler.js";
 import { History } from "../../src/history.js";
 import type { App } from "../../src/web/pane/app.js";
+import { placeOf } from "../../src/web/pane/place.js";
 import { point } from "../../src/web/pane/point.js";
 
 const HTML = readFileSync(
@@ -275,4 +276,78 @@ it("続きを読めなくても、あとで続きを読める", async () => {
     { timeout: 5000, interval: 100 },
   );
   expect(error()?.hidden).toBe(true);
+});
+
+const SQL = "SELECT name FROM a";
+const byClaude = (sql: string, connection = "shop") =>
+  history.add({ connection, sql, at: Date.now(), by: "claude", error: null });
+const input = () =>
+  document.querySelector<HTMLTextAreaElement>("#content .query textarea");
+
+it("続けて指しても SQL を 1 度だけ動かし、Claude の変更のあとは読み直す", async () => {
+  await byClaude(SQL);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const before = rowsSent().length;
+  const target = { connection: "shop", sql: SQL, row: 1 };
+  expect(await highlight(target)).toBe(true);
+  expect(await highlight(target)).toBe(true);
+  expect(rowsSent()).toHaveLength(before + 1);
+  db.exec("UPDATE a SET name = 'changed' WHERE id = 1");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await byClaude("UPDATE a");
+  expect(await highlight({ ...target, column: "name" })).toBe(true);
+  expect(app.query.result.selection.value?.text).toBe("changed");
+});
+
+it("許した接続と違う接続で、指された SQL を動かさない", async () => {
+  await byClaude(SQL);
+  hold = ({ connection, sql }) =>
+    connection === "shop" && sql === SQL
+      ? app
+          .open({ connection: "other", schema: null, table: null })
+          .then(() => {})
+      : undefined;
+  const before = rowsSent().filter(({ body }) => body.connection === "other");
+  await highlight({ connection: "shop", sql: SQL });
+  expect(
+    rowsSent().filter(({ body }) => body.connection === "other"),
+  ).toHaveLength(before.length);
+});
+
+it("書きかけの SQL を、指し示しで消さない", async () => {
+  await byClaude(SQL);
+  await app.open({ tab: "query" });
+  const draft = input();
+  if (!draft) throw new Error("欄がない");
+  draft.value = "SELECT draft";
+  expect(await highlight({ connection: "shop", sql: SQL })).toBe(true);
+  expect(draft.value).toBe("SELECT draft");
+  expect(document.querySelector("#content .shown")?.textContent).toContain(SQL);
+});
+
+it("接続を替えたら、前の接続で選んだ値を聞かない", async () => {
+  await app.open({ tab: "query" });
+  await app.query.run(SQL);
+  app.query.result.grid.select({ row: 0, column: 0 });
+  expect(document.getElementById("ask")?.textContent).toContain("name");
+  await app.open({ connection: "other", schema: null, table: null });
+  expect(placeOf(app)).toMatchObject({
+    connection: "other",
+    sql: null,
+    value: null,
+  });
+  expect(document.getElementById("ask")?.textContent).not.toContain("name");
+});
+
+it("行を読めなかったテーブルを、指したことにしない", async () => {
+  hold = ({ source }) =>
+    (source as { table?: string } | undefined)?.table === "b"
+      ? Promise.reject(Object.assign(new Error(""), { code: "timeout" }))
+      : undefined;
+  expect(await highlight({ connection: "shop", table: "b" })).toBe(false);
+});
+
+it("テーブルを選んでいなければ、接続だけを聞く場所に示す", async () => {
+  await app.open({ tab: "structure", table: null });
+  expect(document.querySelector("#ask .hint")?.textContent).toBe("shop");
 });

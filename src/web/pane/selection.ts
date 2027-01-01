@@ -30,7 +30,10 @@ export function readSelection(
   return {
     sort:
       sort && sorted ? { column: sorted, descending: sort.descending } : null,
-    filters: filters.filter(({ text }) => text !== ""),
+    filters: filters.map(({ column, text }) => ({
+      column: columns[column]?.name ?? "",
+      text,
+    })),
     value: selected && {
       row: selected.row + 1,
       column: columns[selected.column]?.name ?? "",

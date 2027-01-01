@@ -16,7 +16,7 @@ The pane does not open on Windows.
 
 Open "Database" from tako's sidebar, press "+", and choose a SQLite file or enter how to reach a PostgreSQL server.
 
-The details are kept in `~/.tako/data/db/connections.json`, which only your user account can read. The password is stored there as plain text. Claude gets only the name you gave the connection: the host, user, password, and file path never appear in the conversation, tool results, or logs.
+The details are kept in `~/.tako/data/db/connections.json`, which only your user account can read. The password is stored there as plain text. The plugin gives Claude only the name you gave the connection, and keeps the host, user, password, and file path out of error messages and logs. On PostgreSQL, a query can still ask the server for its own address or user name, such as `SELECT current_user`.
 
 **For PostgreSQL, use a role that only has `SELECT`.** The plugin reads in a read-only transaction, but a function in your database can still do what its role is allowed to do.
 
@@ -26,7 +26,7 @@ The details are kept in `~/.tako/data/db/connections.json`, which only your user
 - Structure: columns, keys, indexes, and the tables on both sides of each foreign key
 - ER diagram: every table, or only the ones connected to the table you selected
 - Query: run one statement that reads rows, and stop it while it runs. History keeps the queries that you and Claude ran
-- Double-click a value to read all of it. "Save CSV" opens a new tab and downloads up to 100,000 rows. A `'` is added before text that a spreadsheet would run as a formula
+- Double-click a value to read all of it, up to 1,000,000 characters. "Save CSV" opens a new tab and downloads up to 100,000 rows. A `'` is added before text that a spreadsheet would run as a formula
 - Select a value, type a question at the bottom, and press "Ask Claude" to send the place and the value to the conversation
 
 | In the rows | Keyboard |

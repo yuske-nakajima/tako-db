@@ -46,19 +46,21 @@ function shorten(cell: Cell): Cell {
     : { ...cell, hex: cell.hex.slice(0, 64) };
 }
 
+/** 受け取れる長さまでの、先頭の項目。1 つ目は必ず残す。 */
+function takeFitting<T>(items: T[]): T[] {
+  let length = 0;
+  const end = items.findIndex((item, index) => {
+    length += JSON.stringify(item).length;
+    return length > MAX_TEXT && index > 0;
+  });
+  return end === -1 ? items : items.slice(0, end);
+}
+
 /** 件数と、先頭の一部だけにする。残りは画面で見られる。 */
 export function toBrief({ columns, rows, more }: Rows) {
-  const shown: Cell[][] = [];
-  let length = 0;
-  for (const row of rows.slice(0, MAX_ROWS)) {
-    const short = row.map(shorten);
-    length += JSON.stringify(short).length;
-    if (length > MAX_TEXT && shown.length > 0) break;
-    shown.push(short);
-  }
   return {
     columns,
-    rows: shown,
+    rows: takeFitting(rows.slice(0, MAX_ROWS).map((row) => row.map(shorten))),
     rowCount: more ? `more than ${rows.length}` : rows.length,
   };
 }
@@ -84,12 +86,14 @@ export function describeTables(
     return { tables: found };
   }
   return {
-    tables: found.slice(0, MAX_TABLES).map((item) => ({
-      schema: item.schema,
-      name: item.name,
-      kind: item.kind,
-      columns: item.columns.map((column) => column.name),
-    })),
+    tables: takeFitting(
+      found.slice(0, MAX_TABLES).map((item) => ({
+        schema: item.schema,
+        name: item.name,
+        kind: item.kind,
+        columns: item.columns.map((column) => column.name),
+      })),
+    ),
     total: found.length,
   };
 }

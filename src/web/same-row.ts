@@ -20,14 +20,18 @@ function isSame(shown: Cell, full: Cell | undefined): boolean {
 
 /**
  * 行の番号で読み直した値を取り出す。
+ * 読むたびに変わる列がありうるので、主キーと、取り出す値だけを比べる。
+ * @param key 主キーの列の番号
  * @returns 読んだあとに行がずれて、示している行と違えば undefined
  */
 export function pickFull(
   shown: Cell[],
   { rows: [full] }: Rows,
   column: number,
+  key: number[],
 ): Cell | undefined {
-  return full && shown.every((cell, index) => isSame(cell, full[index]))
+  return full &&
+    [...key, column].every((index) => isSame(shown[index] ?? null, full[index]))
     ? full[column]
     : undefined;
 }

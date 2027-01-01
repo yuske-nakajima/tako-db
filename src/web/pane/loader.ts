@@ -19,6 +19,8 @@ export class RowLoader {
   /** 示している行の、並べ替えと絞り込み。 */
   view: View = {};
   more = false;
+  /** 並べ替えも絞り込みもない行を、読み始めた時刻。ほかの行を示していれば 0。 */
+  plainAt = 0;
   /** 読んでいる途中の、並べ替えと絞り込み。 */
   #wanted: View = {};
   #failedAt = 0;
@@ -29,6 +31,7 @@ export class RowLoader {
   /** @returns 読めたら true */
   start(source: ResultSource): Promise<boolean> {
     this.source = source;
+    this.plainAt = 0;
     this.view = source.key.length > 0 ? { key: source.key } : {};
     this.more = false;
     return this.#load(0, this.view);
@@ -37,6 +40,9 @@ export class RowLoader {
   clear(): void {
     this.stop();
     this.source = null;
+    this.view = {};
+    this.more = false;
+    this.plainAt = 0;
   }
 
   stop(): void {
@@ -48,8 +54,12 @@ export class RowLoader {
     void this.#load(0, sort ? { ...rest, sort } : rest);
   }
 
-  filter(filters: NonNullable<View["filters"]>): void {
-    void this.#load(0, { ...this.#wanted, filters });
+  filter(filters: NonNullable<View["filters"]>, columns: string[]): void {
+    const { filters: _, columns: __, ...rest } = this.#wanted;
+    void this.#load(
+      0,
+      filters.length > 0 ? { ...rest, filters, columns } : rest,
+    );
   }
 
   /** @param offset 読み終えた行の数 */
@@ -67,6 +77,7 @@ export class RowLoader {
     const running = new AbortController();
     this.#running = running;
     this.#wanted = view;
+    const startedAt = Date.now();
     this.events.onStart();
     try {
       const page = await readRows(
@@ -82,6 +93,8 @@ export class RowLoader {
       );
       if (this.#running !== running) return false;
       this.view = view;
+      if (offset === 0)
+        this.plainAt = view.sort || view.filters ? 0 : startedAt;
       this.more = page.more;
       this.events.onPage(page, offset);
       return true;

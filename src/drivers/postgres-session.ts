@@ -98,11 +98,12 @@ async function cancel(
 /**
  * 仕事ごとに新しい接続で動かす。利用者の SQL が変えた接続の設定を、次に持ち越さない。
  * 確定していないトランザクションは、接続を閉じると取り消される。
+ * @param action finish を呼んだあとは、中止と時間切れで止めない
  */
 export async function withSession<T>(
   connection: PostgresConnection,
   { signal, timeout = DEFAULT_TIMEOUT }: RunOptions,
-  action: (query: Query) => Promise<T>,
+  action: (query: Query, finish: () => void) => Promise<T>,
 ): Promise<T> {
   if (signal?.aborted) throw stopped(signal);
   const client = createClient(connection);
@@ -122,6 +123,11 @@ export async function withSession<T>(
   };
   const timer = setTimeout(stop, timeout);
   signal?.addEventListener("abort", stop, { once: true });
+  const finish = () => {
+    if (reason) throw reason;
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  };
   const query: Query = async (text, values = []) => {
     if (reason) throw reason;
     const config: QueryArrayConfig & { queryMode: "extended" } = {
@@ -145,7 +151,7 @@ export async function withSession<T>(
         String(timeout + CANCEL_MS),
       ]);
       pid = (await query("SELECT pg_backend_pid()")).rows[0]?.[0] ?? null;
-      return await action(query);
+      return await action(query, finish);
     } catch (error) {
       if (error instanceof DbError) throw error;
       throw reason ?? queryError(error, connection);

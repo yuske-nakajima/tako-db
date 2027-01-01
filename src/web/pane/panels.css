@@ -141,3 +141,11 @@
 .canvas .center :is(path, rect) {
   stroke: var(--tako-color-brand);
 }
+
+.query > .shown {
+  max-height: 6em;
+  margin: 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

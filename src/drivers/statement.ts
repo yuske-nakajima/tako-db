@@ -1,4 +1,4 @@
-import type { Source, View } from "../messages.js";
+import type { Rows, Source, View } from "../messages.js";
 
 /** 名前を SQL に書く形にする。SQLite と PostgreSQL で同じ。 */
 export const quoteName = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -35,10 +35,10 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
  */
 export function buildStatement(
   source: Source,
-  { sort, key = [], filters = [] }: View,
+  { sort, key = [], filters = [], columns = [] }: View,
   parameter: (index: number) => string,
   like: "LIKE" | "ILIKE",
-): Statement {
+): Statement & { names?: string[] } {
   const isTable = "table" in source;
   const base = isTable
     ? `SELECT * FROM ${source.schema === null ? "" : `${quoteName(source.schema)}.`}${quoteName(source.table)}`
@@ -47,10 +47,14 @@ export function buildStatement(
     return { sql: base, values: [] };
   // 末尾の ; は、包むと文の途中になる
   const inner = isTable ? base : trimEnd(base);
+  // クエリの結果には同じ名前の列がありうるので、絞り込むときは名前を付け直す
+  const isRenamed = !isTable && filters.length > 0;
+  const nameOf = (index: number) =>
+    isRenamed ? `c${index}` : quoteName(columns[index] ?? "");
   const where = filters
     .map(
       ({ column }, index) =>
-        `CAST(${quoteName(column)} AS TEXT) ${like} ${parameter(index + 1)} ESCAPE '\\'`,
+        `CAST(${nameOf(column)} AS TEXT) ${like} ${parameter(index + 1)} ESCAPE '\\'`,
     )
     .join(" AND ");
   const order = [
@@ -59,8 +63,24 @@ export function buildStatement(
       : []),
     ...key.map(quoteName),
   ].join(", ");
+  const from = isRenamed
+    ? `WITH source(${columns.map((_, index) => nameOf(index)).join(", ")}) AS (${inner}\n) SELECT * FROM source`
+    : `SELECT * FROM (${inner}\n) AS source`;
   return {
-    sql: `SELECT * FROM (${inner}\n) AS source${where && ` WHERE ${where}`}${order && ` ORDER BY ${order}`}`,
+    sql: `${from}${where && ` WHERE ${where}`}${order && ` ORDER BY ${order}`}`,
     values: filters.map(({ text }) => `%${escapeLike(text)}%`),
+    ...(isRenamed ? { names: columns } : {}),
   };
 }
+
+/** 付け直した列の名前を、元に戻す。 */
+export const rename = (rows: Rows, names: string[] | undefined): Rows =>
+  names
+    ? {
+        ...rows,
+        columns: rows.columns.map((column, index) => ({
+          ...column,
+          name: names[index] ?? column.name,
+        })),
+      }
+    : rows;

@@ -83,10 +83,11 @@ export class Ask {
     const place = this.getPlace();
     this.#form.hidden = place === null;
     if (!place) return;
-    const { connection, table, value } = place;
+    const { connection, table, sql, value } = place;
     this.#place.textContent = [
       connection,
-      table ?? messages.query,
+      ...(table ? [table] : []),
+      ...(sql ? [messages.query] : []),
       ...(value ? [`${messages.askRow} ${value.row}`, value.column] : []),
     ].join(" › ");
   }

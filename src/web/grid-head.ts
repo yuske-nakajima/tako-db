@@ -45,22 +45,21 @@ export function createHead(
   isFiltering: boolean,
   { onSort, onFilter, onResize }: HeadEvents,
 ): HTMLDivElement {
-  const inputs = columns.map(({ name }) => {
+  const inputs = columns.map(({ name }, index) => {
     const input = element("input");
     input.type = "search";
     input.setAttribute("aria-label", messages.filterColumn(name));
     input.value =
-      view.filters?.find(({ column }) => column === name)?.text ?? "";
+      view.filters?.find(({ column }) => column === index)?.text ?? "";
     return input;
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const apply = () => {
     clearTimeout(timer);
     onFilter?.(
-      columns.flatMap(({ name }, index) => {
-        const text = inputs[index]?.value ?? "";
-        return text ? [{ column: name, text }] : [];
-      }),
+      inputs.flatMap(({ value: text }, column) =>
+        text ? [{ column, text }] : [],
+      ),
     );
   };
   for (const input of inputs) {

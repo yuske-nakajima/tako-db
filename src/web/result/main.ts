@@ -4,12 +4,15 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
-import type { Rows, View } from "../../messages.js";
-import { cellText } from "../cell.js";
-import { copyText, need } from "../dom.js";
+import type { Cell, Rows, View } from "../../messages.js";
+import { cellText, copyCell, cutNote } from "../cell.js";
+import { need } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { isJapanese, messages } from "../language.js";
 import { pickFull } from "../same-row.js";
+
+/** 続きを読めなかったあと、次に試すまでの時間。 */
+const RETRY_MS = 1000;
 
 document.documentElement.lang = isJapanese ? "ja" : "en";
 const app = new App({ name: "tako-db", version: "1.0.0" });
@@ -22,6 +25,7 @@ let more = false;
 let turn = 0;
 let isReading = false;
 let opening = 0;
+let failedAt = 0;
 
 async function read(
   offset: number,
@@ -64,19 +68,20 @@ async function load(offset: number, order = sort): Promise<void> {
         : messages.rows(grid.rows.length, more);
   } catch (error) {
     if (now !== turn) return;
+    failedAt = Date.now();
     status.textContent = (error as Error).message;
   } finally {
     if (now === turn) isReading = false;
   }
 }
 
-async function fullText({ row, column }: Position): Promise<string> {
+async function readFull({ row, column }: Position): Promise<Cell> {
   const shown = grid.rows[row] ?? [];
   const cell = shown[column] ?? null;
-  if (cell === null || typeof cell !== "object") return cellText(cell);
-  const full = pickFull(shown, await read(row, sort, true), column);
+  if (cell === null || typeof cell !== "object") return cell;
+  const full = pickFull(shown, await read(row, sort, true), column, []);
   if (full === undefined) throw new Error(messages.errors.moved);
-  return cellText(full);
+  return full;
 }
 
 const fail = (error: Error) => {
@@ -86,7 +91,9 @@ const fail = (error: Error) => {
 const grid = new Grid({
   onSort: (next) => void load(0, next ?? null),
   onMore: () => {
-    if (more && !isReading) void load(grid.rows.length);
+    // 失敗の知らせを出すと表の高さが変わり、すぐにまた呼ばれる
+    if (more && !isReading && Date.now() - failedAt > RETRY_MS)
+      void load(grid.rows.length);
   },
   onSelect: () => {
     opening += 1;
@@ -95,19 +102,21 @@ const grid = new Grid({
   onOpen: (position) => {
     opening += 1;
     const now = opening;
-    void fullText(position)
-      .then((text) => {
+    void readFull(position)
+      .then((cell) => {
         if (now !== opening) return;
-        value.textContent = text;
+        value.textContent = cellText(cell);
+        const note = cutNote(cell);
+        if (note) status.textContent = note;
         value.hidden = false;
       })
       .catch(fail);
   },
   onCopy: (position) =>
-    void fullText(position)
-      .then(copyText)
-      .then((isCopied) => {
-        status.textContent = isCopied ? messages.copied : messages.notCopied;
+    void readFull(position)
+      .then(copyCell)
+      .then((text) => {
+        status.textContent = text;
       })
       .catch(fail),
 });

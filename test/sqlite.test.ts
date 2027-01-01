@@ -1,5 +1,6 @@
-import { spawn } from "node:child_process";
+import { fork, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import {
   existsSync,
   mkdtempSync,
@@ -19,6 +20,7 @@ import type { Job } from "../src/drivers/sqlite-process.js";
 let directory: string;
 let file: string;
 const PAGE = { offset: 0, limit: 100 };
+const PROGRAM = new URL("../src/drivers/sqlite-process.ts", import.meta.url);
 const WAIT = { timeout: 10_000, interval: 50 };
 
 beforeEach(() => {
@@ -84,7 +86,7 @@ describe("SQLite の読み取り", () => {
     expect(sorted.rows.map(([id]) => id)).toEqual([3, 2, 1]);
     const filtered = await driver.read(
       { schema: null, table: "customers" },
-      { filters: [{ column: "name", text: "0%" }] },
+      { filters: [{ column: 1, text: "0%" }], columns: ["id", "name"] },
       PAGE,
     );
     expect(filtered.rows).toEqual([[3, "100%", "x"]]);
@@ -253,9 +255,63 @@ describe("読みにくい構造の SQLite", () => {
   });
 });
 
+it("SQLite: 同じ名前の列があっても、選んだ列で絞り込む", async () => {
+  expect(
+    await createSqlite(file).read(
+      { sql: "SELECT 1 AS id, 7 AS id UNION ALL SELECT 7, 1;" },
+      {
+        filters: [{ column: 1, text: "7" }],
+        columns: ["id", "id"],
+        sort: { column: 0, descending: true },
+      },
+      PAGE,
+    ),
+  ).toMatchObject({
+    columns: [{ name: "id" }, { name: "id" }],
+    rows: [[1, 7]],
+  });
+});
+
+it("SQLite: 親が許すまで、書き込みを確定しない", async () => {
+  const names = async () =>
+    (await read("SELECT name FROM customers ORDER BY id")).rows.flat();
+  const start = async () => {
+    const child = fork(fileURLToPath(PROGRAM));
+    const job: Job = {
+      file,
+      task: { kind: "write", sql: "UPDATE customers SET name = name || '!'" },
+    };
+    child.send(job);
+    expect((await once(child, "message"))[0]).toEqual({ isReady: true });
+    return child;
+  };
+  const stopped = await start();
+  stopped.kill("SIGKILL");
+  await once(stopped, "exit");
+  expect(await names()).toEqual(["Ann", "Bob", "100%"]);
+  const child = await start();
+  expect(await names()).toEqual(["Ann", "Bob", "100%"]);
+  child.send("commit");
+  expect((await once(child, "message"))[0]).toEqual({ value: { affected: 3 } });
+  expect(await names()).toEqual(["Ann!", "Bob!", "100%!"]);
+});
+
 describe("SQLite のファイルの場所", () => {
+  it("同じ文字を含む名前や値は、使える", async () => {
+    const db = new DatabaseSync(file);
+    db.exec(
+      "CREATE TABLE database_list (x); INSERT INTO database_list VALUES ('database_list')",
+    );
+    db.close();
+    expect((await read("SELECT x FROM database_list")).rows).toEqual([
+      ["database_list"],
+    ]);
+  });
+
   it.each([
     "PRAGMA database_list",
+    '/* a */ PRAGMA/**/main."database_list"',
+    "SELECT '--', file FROM \"pragma_database_list\"",
     "SELECT hex(file) FROM pragma_Database_List",
   ])("読めない: %s", async (sql) => {
     await expect(read(sql)).rejects.toSatisfy(
@@ -269,10 +325,6 @@ describe("親のプロセスが終わった SQLite", () => {
   it.each(["SIGTERM", "SIGKILL"] as const)(
     "子プロセスも終わり、書き込みを取り消す: %s",
     async (signal) => {
-      const program = new URL(
-        "../src/drivers/sqlite-process.ts",
-        import.meta.url,
-      );
       // 途中の値をファイルに書き出したあとも、終わらない
       const sql = `INSERT INTO customers (name)
         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n)
@@ -280,7 +332,7 @@ describe("親のプロセスが終わった SQLite", () => {
       const job: Job = { file, task: { kind: "write", sql } };
       const parent = spawn(process.execPath, [
         "-e",
-        `require("node:child_process").fork(${JSON.stringify(fileURLToPath(program))}).send(${JSON.stringify(job)})`,
+        `require("node:child_process").fork(${JSON.stringify(fileURLToPath(PROGRAM))}).send(${JSON.stringify(job)})`,
       ]);
       await vi.waitFor(
         () => expect(statSync(file).size).toBeGreaterThan(1_000_000),

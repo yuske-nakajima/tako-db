@@ -30,9 +30,15 @@ const view = z.object({
     .optional(),
   key: z.array(column).max(100).optional(),
   filters: z
-    .array(z.object({ column, text: z.string().max(10_000) }))
+    .array(
+      z.object({
+        column: z.number().int().min(0).max(10_000),
+        text: z.string().max(10_000),
+      }),
+    )
     .max(100)
     .optional(),
+  columns: z.array(column).max(10_000).optional(),
 });
 const reading = z.object({ connection: name, source, view });
 const INPUTS = {
@@ -49,6 +55,7 @@ const INPUTS = {
     schema: column.nullable(),
   }),
   named: z.object({ connection: name }),
+  point: z.object({ connection: name, sql: z.string().nullable() }),
   save: z.object({ connection: z.unknown(), previous: name.nullable() }),
 };
 
@@ -122,6 +129,10 @@ export class Api {
           { offset: 0, limit: 1, signal, timeout: COUNT_MS },
         );
         return { count: Number(rows[0]?.[0]) };
+      }
+      case "point": {
+        const { connection, sql } = parse(INPUTS.point, body);
+        return history.check(connection, sql);
       }
       case "history":
         return history.list(parse(INPUTS.named, body).connection);

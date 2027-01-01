@@ -77,8 +77,10 @@ export interface View {
   sort?: { column: number; descending: boolean };
   /** 行を 1 つに決める列。分けて読んでも、行が重ならず抜けないように並べる。 */
   key?: string[];
-  /** 列の名前と、その列に含まれる文字。 */
-  filters?: { column: string; text: string }[];
+  /** 列の番号と、その列に含まれる文字。 */
+  filters?: { column: number; text: string }[];
+  /** 列の名前。同じ名前の列があるので、絞り込む列は番号で選ぶ。 */
+  columns?: string[];
 }
 
 /** 画面に見せる接続。パスワードは持たない。 */

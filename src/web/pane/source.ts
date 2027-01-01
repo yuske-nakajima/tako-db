@@ -28,7 +28,7 @@ export const tableSource = (
 
 /** 一覧で切った値は、その行だけを読み直す。 */
 export async function readFull(
-  { connection, source }: ResultSource,
+  { connection, source, key }: ResultSource,
   view: View,
   { row, column }: Position,
   shown: Cell[],
@@ -43,7 +43,12 @@ export async function readFull(
     limit: 1,
     full: true,
   });
-  const full = pickFull(shown, page, column);
+  const full = pickFull(
+    shown,
+    page,
+    column,
+    key.map((name) => page.columns.findIndex((item) => item.name === name)),
+  );
   if (full === undefined)
     throw Object.assign(new Error("行が変わっています"), { code: "moved" });
   return full;

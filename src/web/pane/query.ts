@@ -9,6 +9,7 @@ export class QueryPanel {
   readonly #input = element("textarea");
   readonly #history = element("details", { className: "history" });
   readonly #entries = element("div");
+  readonly #shown = element("p", { className: "hint shown", hidden: true });
   readonly result: ResultPanel;
   readonly element: HTMLElement;
   /** 最後に実行した SQL。 */
@@ -42,6 +43,7 @@ export class QueryPanel {
         button(messages.run, () => void this.run(), { className: "primary" }),
       ),
       this.#history,
+      this.#shown,
       this.result.element,
     );
   }
@@ -51,6 +53,7 @@ export class QueryPanel {
     if (connection === this.#connection) return;
     this.#connection = connection;
     this.sql = null;
+    this.#shown.hidden = true;
     this.result.clear();
     this.#history.open = false;
   }
@@ -58,7 +61,16 @@ export class QueryPanel {
   /** @param record 利用者が実行したクエリとして、履歴に残すか */
   async run(sql = this.#input.value, record = true): Promise<boolean> {
     if (!this.#connection || sql.trim() === "") return false;
-    this.#input.value = sql;
+    const { value } = this.#input;
+    // 書きかけの SQL は残し、何の結果かを結果の上に示す
+    const isDraft = value.trim() !== "" && value !== this.sql;
+    if (!isDraft) this.#input.value = sql;
+    this.#shown.hidden = this.#input.value === sql;
+    this.#shown.replaceChildren(
+      messages.lastRun,
+      " ",
+      element("code", {}, sql),
+    );
     this.sql = sql;
     this.#history.open = false;
     return this.result.show({

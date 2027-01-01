@@ -6,6 +6,8 @@ import {
 import { parseTarget, type Target } from "../../target.js";
 import { need } from "../dom.js";
 import type { App } from "./app.js";
+import type { Tab } from "./location.js";
+import { request } from "./request.js";
 import type { ResultPanel } from "./result.js";
 
 /** 行と列を、表の中で探す。列だけなら見出しを返す。 */
@@ -24,39 +26,54 @@ function findCell(
   return grid.find(position, index);
 }
 
-/** 対象を開き、光らせる要素を返す。 */
+type Found = "found" | "missing" | "failed";
+
+/** スキーマを省いたら、ないものと public の順に探す。 */
+async function openTable(
+  app: App,
+  { connection, schema, table }: Extract<Target, { table: string }>,
+  tab: Tab,
+): Promise<Found> {
+  for (const place of schema === undefined ? [null, "public"] : [schema]) {
+    const change = { connection, schema: place, table, tab };
+    if (await app.open(change, true)) return "found";
+    if (app.location.connection !== connection) return "missing";
+    // 行を読めなかったか、待つ間に利用者が別のテーブルを開いた
+    if (app.table) return "failed";
+  }
+  return "missing";
+}
+
+/** 対象を開き、光らせる要素を返す。行の番号は、並べ替えのない今のデータで数える。 */
 async function open(app: App, target: Target): Promise<HTMLElement | null> {
   const { connection } = target;
-  if ("sql" in target) {
+  const sql = "sql" in target ? target.sql : null;
+  const { hasRun, lastAt } = await request<{ hasRun: boolean; lastAt: number }>(
+    "point",
+    { connection, sql },
+  );
+  if (sql !== null) {
+    // ツールの許可を通っていない SQL を、指し示しで実行させない
+    if (!hasRun) return null;
     if (!(await app.open({ connection, tab: "query" }))) return null;
     if (app.location.connection !== connection) return null;
-    // ツールの許可を通っていない SQL を、指し示しで実行させない
-    const entries = await app.query.readHistory();
-    if (!entries.some(({ sql, error }) => sql === target.sql && !error))
-      return null;
-    // 行の番号は、並べ替えのない今のデータで数える
-    if (!(await app.query.run(target.sql, false))) return null;
-    return findCell(app.query.result, target);
+    const { query } = app;
+    const isShown = query.sql === sql && query.result.isFresh(lastAt);
+    if (!isShown && !(await query.run(sql, false))) return null;
+    return findCell(query.result, target);
   }
-  const { schema, table, column, row } = target;
+  if (!("table" in target)) return null;
+  const { column, row } = target;
   // 列だけなら、型やキーの見える構造を開く
   const tab = row === undefined && column !== undefined ? "structure" : "data";
-  const find = async () => {
-    // 行の番号は、主キーの順に並んだ今のデータで数える
-    app.forgetData();
-    const places = schema === undefined ? [null, "public"] : [schema];
-    for (const place of places) {
-      await app.open({ connection, schema: place, table, tab }, true);
-      if (app.location.connection !== connection) return false;
-      if (app.table) return true;
-    }
-    return false;
-  };
-  if (!(await find())) {
+  if (!app.data.isFresh(lastAt)) app.forgetData();
+  let found = await openTable(app, target, tab);
+  if (found === "missing") {
     // 作ったばかりのテーブルを、画面がまだ読んでいないことがある
     await app.refresh();
-    if (!(await find())) return null;
+    found = await openTable(app, target, tab);
   }
+  if (found !== "found") return null;
   if (tab === "data") return findCell(app.data, target);
   return need("content").querySelector<HTMLElement>(
     `[data-column="${CSS.escape(column ?? "")}"]`,

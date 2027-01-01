@@ -53,6 +53,8 @@ export const ENGLISH = {
   result: "Result",
   cut: (length: number) => `${length.toLocaleString("en")} characters`,
   bytes: (length: number) => `${length.toLocaleString("en")} bytes`,
+  onlyFirst: (size: string) => `Only the first part of ${size}.`,
+  lastRun: "The result of:",
   columns: "Columns",
   column: "Column",
   type: "Type",

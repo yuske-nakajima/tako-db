@@ -57,6 +57,8 @@ export const JAPANESE: Messages = {
   result: "結果",
   cut: (length) => `${length.toLocaleString("ja")} 文字`,
   bytes: (length) => `${length.toLocaleString("ja")} バイト`,
+  onlyFirst: (size: string) => `全 ${size} のうち、先頭だけです。`,
+  lastRun: "次の SQL の結果:",
   columns: "列",
   column: "列",
   type: "型",

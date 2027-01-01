@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Connections } from "../src/connections.js";
 import { History } from "../src/history.js";
 import { createMcpServer } from "../src/mcp.js";
+import { describeTables } from "../src/mcp-parts.js";
 
 let directory: string;
 let file: string;
@@ -111,6 +112,24 @@ describe("ツール", () => {
     expect(
       (await call("get_schema", { connection: "shop", table: "x" })).error,
     ).toContain("No table");
+  });
+
+  it("テーブルが多くても、受け取れる長さに収める", () => {
+    const column = { type: "", nullable: true, primaryKey: 0, default: null };
+    const tables = Array.from({ length: 200 }, (_, index) => ({
+      schema: null,
+      name: `table ${index}`,
+      kind: "table" as const,
+      columns: Array.from({ length: 30 }, (_, at) => ({
+        ...column,
+        name: `a long column name ${at}`,
+      })),
+      indexes: [],
+      foreignKeys: [],
+    }));
+    const text = JSON.stringify(describeTables({ tables }, {}));
+    expect(text.length).toBeLessThan(34_000);
+    expect(JSON.parse(text).total).toBe(200);
   });
 
   it("結果の件数と、先頭の一部だけを返す", async () => {

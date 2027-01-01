@@ -102,7 +102,7 @@ describe("PostgreSQL の読み取り", () => {
     expect(sorted.rows.map(([id]) => id)).toEqual(["3", "2", "1"]);
     const filtered = await driver().read(
       source,
-      { filters: [{ column: "name", text: "0%" }] },
+      { filters: [{ column: 1, text: "0%" }], columns: ["id", "name"] },
       PAGE,
     );
     expect(filtered.rows).toEqual([["3", "100%", "x"]]);
@@ -273,6 +273,19 @@ describe("PostgreSQL の構造", () => {
         },
       ],
     });
+  });
+});
+
+it("PostgreSQL: 同じ名前の列があっても、選んだ列で絞り込む", async () => {
+  expect(
+    await driver().read(
+      { sql: "SELECT 1 AS id, 7 AS id UNION ALL SELECT 7, 1;" },
+      { filters: [{ column: 1, text: "7" }], columns: ["id", "id"] },
+      PAGE,
+    ),
+  ).toMatchObject({
+    columns: [{ name: "id" }, { name: "id" }],
+    rows: [["1", "7"]],
   });
 });
 

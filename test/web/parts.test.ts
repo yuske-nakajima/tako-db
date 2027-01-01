@@ -170,8 +170,10 @@ it("読み直した行が示している行と違えば、値を返さない", (
     rows: [row],
     more: false,
   });
-  expect(pickFull(shown, page(1, long), 1)).toBe(long);
-  expect(pickFull(shown, page(2, long), 1)).toBeUndefined();
-  expect(pickFull(shown, page(1, `${long}b`), 1)).toBeUndefined();
-  expect(pickFull(shown, { ...page(), rows: [] }, 1)).toBeUndefined();
+  expect(pickFull(shown, page(1, long), 1, [0])).toBe(long);
+  expect(pickFull(shown, page(2, long), 1, [0])).toBeUndefined();
+  expect(pickFull(shown, page(1, `${long}b`), 1, [0])).toBeUndefined();
+  expect(pickFull(shown, { ...page(), rows: [] }, 1, [0])).toBeUndefined();
+  // 主キーでない列は、読むたびに変わってもよい
+  expect(pickFull(shown, page(2, long), 1, [])).toBe(long);
 });

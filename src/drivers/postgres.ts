@@ -4,7 +4,7 @@ import type { Cell, ResultColumn } from "../messages.js";
 import { type Driver, SHORT_LENGTH } from "./driver.js";
 import { readTables } from "./postgres-schema.js";
 import { type Query, withSession } from "./postgres-session.js";
-import { buildStatement, trimStart } from "./statement.js";
+import { buildStatement, rename, trimStart } from "./statement.js";
 
 const BOOLEAN = 16;
 const BYTEA = 17;
@@ -66,7 +66,7 @@ export function createPostgres(connection: PostgresConnection): Driver {
     ) =>
       withSession(connection, options, async (query) => {
         await beginReading(query);
-        const { sql, values } = buildStatement(
+        const { sql, values, names } = buildStatement(
           source,
           view,
           (index) => `$${index}`,
@@ -83,7 +83,7 @@ export function createPostgres(connection: PostgresConnection): Driver {
           result = await query(`FETCH FORWARD ${limit + 1} FROM tako_db`);
         }
         const { fields, rows } = result;
-        return {
+        const page = {
           columns: await readTypes(query, fields),
           rows: rows
             .slice(0, limit)
@@ -94,12 +94,15 @@ export function createPostgres(connection: PostgresConnection): Driver {
             ),
           more: rows.length > limit,
         };
+        return rename(page, names);
       }),
 
     write: (sql, options = {}) =>
-      withSession(connection, options, async (query) => {
+      withSession(connection, options, async (query, finish) => {
         await query("BEGIN READ WRITE");
         const { command, rowCount } = await query(sql);
+        // 確定したのに、止めたと伝えることがないようにする
+        finish();
         await query("COMMIT");
         if (/^(?:INSERT|UPDATE|DELETE|MERGE)$/.test(command))
           return { affected: rowCount ?? 0 };

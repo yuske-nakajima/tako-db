@@ -1,6 +1,6 @@
 import type { Cell, Rows } from "../../messages.js";
-import { cellText } from "../cell.js";
-import { button, copyText, element } from "../dom.js";
+import { copyCell } from "../cell.js";
+import { button, element } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
 import { RowLoader } from "./loader.js";
@@ -8,6 +8,9 @@ import { isAbort, reasonOf, request } from "./request.js";
 import { readSelection, type Selection } from "./selection.js";
 import { exportCsv, type ResultSource, readFull } from "./source.js";
 import { ValuePanel } from "./value.js";
+
+/** 指し示しで、読んだ行をそのまま使う時間。 */
+const FRESH_MS = 60_000;
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
 export class ResultPanel {
@@ -42,11 +45,15 @@ export class ResultPanel {
   constructor(onSelect: () => void) {
     this.grid = new Grid({
       onSort: (sort) => this.#loader.sort(sort),
-      onFilter: (filters) => this.#loader.filter(filters),
+      onFilter: (filters) =>
+        this.#loader.filter(
+          filters,
+          this.grid.columns.map(({ name }) => name),
+        ),
       onMore: () => this.#loader.next(this.grid.rows.length),
-      onSelect: (position) => {
+      onSelect: () => {
         this.#value.hide();
-        if (position) onSelect();
+        onSelect();
       },
       onOpen: (position) =>
         void this.#value
@@ -96,7 +103,18 @@ export class ResultPanel {
 
   clear(): void {
     this.#loader.clear();
+    this.#empty();
     this.element.hidden = true;
+  }
+
+  #empty(): void {
+    this.grid.setRows([]);
+    this.grid.setColumns([], [], {});
+  }
+
+  /** 並べ替えも絞り込みもなく、lastAt よりあとに読み始めた行か。 */
+  isFresh(lastAt: number): boolean {
+    return this.#loader.plainAt > Math.max(lastAt, Date.now() - FRESH_MS);
   }
 
   stop(): void {
@@ -107,8 +125,7 @@ export class ResultPanel {
   async show(source: ResultSource): Promise<boolean> {
     this.#total = null;
     this.element.hidden = false;
-    this.grid.setRows([]);
-    this.grid.setColumns([], [], {});
+    this.#empty();
     const isRead = await this.#loader.start(source);
     if (isRead) void this.#count(source);
     return isRead;
@@ -161,11 +178,7 @@ export class ResultPanel {
 
   async #copy(position: Position): Promise<void> {
     try {
-      const cell = await this.#full(position);
-      const isCopied = await copyText(cell === null ? "" : cellText(cell));
-      this.#status.textContent = isCopied
-        ? messages.copied
-        : messages.notCopied;
+      this.#status.textContent = await copyCell(await this.#full(position));
     } catch (error) {
       this.#status.textContent = reasonOf(error);
     }

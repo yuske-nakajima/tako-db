@@ -53,7 +53,7 @@ export function createMcpServer(directory: string): McpServer {
     {
       title: "Read a schema",
       description:
-        "Lists tables and views with their column names. Pass table (and schema, for PostgreSQL) to read one table's column types, keys, indexes, and foreign keys. tables lists the first 200 of total: narrow with name.",
+        "Lists tables and views with their column names. Pass table (and schema, for PostgreSQL) to read one table's column types, keys, indexes, and foreign keys. tables can be only the first part of total: if it is shorter, narrow with name.",
       inputSchema: z.object({
         connection,
         table: z.string().max(1000).optional(),

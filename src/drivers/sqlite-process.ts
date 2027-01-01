@@ -8,7 +8,7 @@ import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Cell, Rows, Schema, Written } from "../messages.js";
 import { readSchema } from "./sqlite-schema.ts";
-import type { Statement } from "./statement.js";
+import { type Statement, trimStart } from "./statement.ts";
 
 export type Task =
   | { kind: "schema" }
@@ -31,6 +31,11 @@ export type Answer =
   | { value: Schema | Rows | Written }
   | { error: "connect" | "query" | "not-read" | "statements"; message: string };
 
+/** 書き込みの文が終わり、確定を待っている。 */
+export interface Ready {
+  isReady: true;
+}
+
 /** ほかのプロセスの書き込みを待つ時間。 */
 const BUSY_MS = 5000;
 
@@ -46,7 +51,10 @@ class Refused extends Error {
 /** node:sqlite は、2 つ目からの文を黙って捨てる。残りに文があれば断る。 */
 function prepare(db: DatabaseSync, sql: string): StatementSync {
   // ファイルの場所を返す。SQL の中では、この名前を別の書き方にできない
-  if (/database_list/i.test(sql))
+  if (
+    /\bpragma_database_list\b/i.test(sql) ||
+    (/database_list/i.test(sql) && /^pragma\b/i.test(trimStart(sql)))
+  )
     throw new Error("database_list is not available here.");
   const isBlank = (text: string) =>
     text.replace(/--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[\s;]/g, "") === "";
@@ -108,13 +116,21 @@ function read(
   };
 }
 
-function write(db: DatabaseSync, sql: string): Written {
+/** 親が止めるのをやめたことを確かめてから確定する。確定したのに、止めたと伝えることがない。 */
+const askToCommit = () =>
+  new Promise<void>((resolve) => {
+    process.once("message", () => resolve());
+    process.send?.({ isReady: true } satisfies Ready);
+  });
+
+async function write(db: DatabaseSync, sql: string): Promise<Written> {
   const count = () =>
     Number(db.prepare("SELECT total_changes() AS count").get()?.count);
   db.exec("BEGIN IMMEDIATE");
   const before = count();
   prepare(db, sql).all();
   const affected = count() - before;
+  await askToCommit();
   db.exec("COMMIT");
   return { affected };
 }
@@ -162,14 +178,14 @@ function watchParent(): void {
   ).unref();
 }
 
-function run(job: Job): Answer {
+async function run(job: Job): Promise<Answer> {
   try {
     const db = open(job);
     try {
       const { task } = job;
       if (task.kind === "schema") return { value: readSchema(db) };
       if (task.kind === "read") return { value: read(db, task) };
-      if (task.kind === "write") return { value: write(db, task.sql) };
+      if (task.kind === "write") return { value: await write(db, task.sql) };
       // 開いたときに、SQLite がジャーナルから取り消している
       return { value: { affected: 0 } };
     } finally {
@@ -183,7 +199,7 @@ function run(job: Job): Answer {
   }
 }
 
-process.once("message", (job: Job) => {
+process.once("message", async (job: Job) => {
   watchParent();
-  process.send?.(run(job), () => process.disconnect?.());
+  process.send?.(await run(job), () => process.disconnect?.());
 });

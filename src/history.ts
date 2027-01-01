@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   appendFile,
   mkdir,
@@ -16,8 +17,16 @@ const MAX_SHOWN = 100;
 const MAX_BYTES = 1_000_000;
 const MAX_KEPT = 500;
 
+function report(error: unknown): void {
+  // 履歴がまだない
+  if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+  console.error("クエリの記録を書けません", (error as Error).name);
+}
+
 /** 実行したクエリの記録。サーバーと MCP の両方が、1 行ずつ書き足す。 */
 export class History {
+  #last: Promise<unknown> = Promise.resolve();
+
   constructor(private readonly directory: string) {}
 
   get #file() {
@@ -54,7 +63,7 @@ export class History {
       });
       await this.#trim();
     } catch (error) {
-      console.error("クエリの記録を書けません", (error as Error).name);
+      report(error);
     }
   }
 
@@ -75,31 +84,57 @@ export class History {
     }
   }
 
+  /** 指し示しに要ること。SQL が 1 度でも動いたかと、Claude が最後に実行した時刻。 */
+  async check(
+    connection: string,
+    sql: string | null,
+  ): Promise<{ hasRun: boolean; lastAt: number }> {
+    const entries = (await this.#read()).filter(
+      (entry) => entry.connection === connection,
+    );
+    return {
+      hasRun: entries.some((entry) => entry.sql === sql && !entry.error),
+      lastAt: Math.max(
+        0,
+        ...entries.filter(({ by }) => by === "claude").map(({ at }) => at),
+      ),
+    };
+  }
+
   /** 接続の名前が変わったら履歴も移し、接続を外したら消す。 */
   async move(from: string, to: string | null): Promise<void> {
-    const entries = await this.#read();
-    if (!entries.some(({ connection }) => connection === from)) return;
-    await this.#write(
+    await this.#rewrite((entries) =>
       entries.flatMap((entry) => {
         if (entry.connection !== from) return [entry];
         return to === null ? [] : [{ ...entry, connection: to }];
       }),
-    );
+    ).catch(report);
   }
 
   async #trim(): Promise<void> {
     const { size } = await stat(this.#file);
     if (size > MAX_BYTES)
-      await this.#write((await this.#read()).slice(-MAX_KEPT));
+      await this.#rewrite((entries) => entries.slice(-MAX_KEPT));
   }
 
-  async #write(entries: HistoryEntry[]): Promise<void> {
-    const draft = `${this.#file}.${process.pid}`;
-    await writeFile(
-      draft,
-      entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
-      { mode: 0o600 },
-    );
-    await rename(draft, this.#file);
+  #rewrite(change: (entries: HistoryEntry[]) => HistoryEntry[]): Promise<void> {
+    const next = this.#last.then(async () => {
+      const sizeOf = async () => (await stat(this.#file)).size;
+      const draft = `${this.#file}.${randomUUID()}`;
+      // 書いている間にほかのプロセスが足した行を落とさない
+      for (let size = -1; size !== (await sizeOf()); ) {
+        size = await sizeOf();
+        await writeFile(
+          draft,
+          change(await this.#read())
+            .map((entry) => `${JSON.stringify(entry)}\n`)
+            .join(""),
+          { mode: 0o600 },
+        );
+      }
+      await rename(draft, this.#file);
+    });
+    this.#last = next.catch(() => {});
+    return next;
   }
 }
