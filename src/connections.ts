@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { ConnectionInfo } from "./messages.js";
@@ -65,6 +73,9 @@ export function isSameDatabase(one: Connection, other: Connection): boolean {
     one.database === other.database
   );
 }
+
+/** これより古い写しは、途中で終わった保存が残したもの。 */
+const DRAFT_MS = 60_000;
 
 /** 接続の情報を、本人だけが読めるファイルに置く。MCP とサーバーは、毎回ここから読む。 */
 export class Connections {
@@ -151,12 +162,30 @@ export class Connections {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
       // 途中で終わっても、前の一覧が残るようにする
       const draft = `${this.#file}.${randomUUID()}`;
-      await writeFile(draft, `${JSON.stringify(changed, null, 2)}\n`, {
-        mode: 0o600,
-      });
-      await rename(draft, this.#file);
+      try {
+        await writeFile(draft, `${JSON.stringify(changed, null, 2)}\n`, {
+          mode: 0o600,
+        });
+        await rename(draft, this.#file);
+      } catch (error) {
+        await rm(draft, { force: true });
+        throw error;
+      }
+      await this.#removeDrafts().catch(() => {});
     });
     this.#last = next.catch(() => {});
     return next;
+  }
+
+  /** 途中で終わった保存の写しを消す。写しにはパスワードが入っている。 */
+  async #removeDrafts(): Promise<void> {
+    for (const name of await readdir(this.directory)) {
+      if (!/^connections\.json\.[\da-f]{8}(?:-[\da-f]{4,12}){4}$/.test(name))
+        continue;
+      const draft = path.join(this.directory, name);
+      const info = await stat(draft).catch(() => null);
+      if (info && Date.now() - info.mtimeMs > DRAFT_MS)
+        await rm(draft, { force: true });
+    }
   }
 }

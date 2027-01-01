@@ -9,7 +9,7 @@ import { Worker } from "node:worker_threads";
 import type { Cell, Rows, Schema, Written } from "../messages.js";
 import { prepare, Refused, toCell } from "./sqlite-prepare.ts";
 import { readSchema } from "./sqlite-schema.ts";
-import type { Statement } from "./statement.ts";
+import { type Statement, trimStart } from "./statement.ts";
 
 export type Task =
   | { kind: "schema" }
@@ -89,8 +89,16 @@ async function write(db: DatabaseSync, sql: string): Promise<Written> {
   return { affected };
 }
 
-function connect(file: string, readOnly: boolean): DatabaseSync {
-  const db = new DatabaseSync(file, { readOnly, timeout: BUSY_MS });
+function connect(
+  file: string,
+  readOnly: boolean,
+  enableForeignKeyConstraints = true,
+): DatabaseSync {
+  const db = new DatabaseSync(file, {
+    readOnly,
+    timeout: BUSY_MS,
+    enableForeignKeyConstraints,
+  });
   try {
     // 開いただけでは、データベースのファイルかどうかを確かめない
     db.prepare("SELECT count(*) FROM sqlite_schema").get();
@@ -106,9 +114,11 @@ const NEEDS_ROLLBACK = 776;
 
 function open({ file, task }: Job): DatabaseSync {
   const readOnly = task.kind === "schema" || task.kind === "read";
+  // 外部キーが有効だと、DROP TABLE は先に行を消し、参照しているテーブルの行まで変える
+  const isDrop = task.kind === "write" && /^drop\b/i.test(trimStart(task.sql));
   try {
     try {
-      return connect(file, readOnly);
+      return connect(file, readOnly, !isDrop);
     } catch (error) {
       if ((error as { errcode?: number }).errcode !== NEEDS_ROLLBACK)
         throw error;

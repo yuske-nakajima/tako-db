@@ -232,9 +232,12 @@ describe("PostgreSQL の書き込み", () => {
     expect(
       await driver().write("UPDATE customers SET note = 'n' WHERE id < 3"),
     ).toEqual({ affected: 2 });
-    expect(await driver().write("CREATE TABLE t (a int)")).toEqual({
-      affected: 0,
-    });
+    for (const sql of [
+      "CREATE TABLE t (a int)",
+      "DO $$ BEGIN UPDATE customers SET note = 'd'; END $$",
+      "TRUNCATE customers CASCADE",
+    ])
+      expect(await driver().write(sql)).toEqual({ affected: null });
     expect(await server.run("SELECT count(*)::int n FROM t")).toEqual([
       { n: 0 },
     ]);

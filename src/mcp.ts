@@ -144,7 +144,7 @@ export function createMcpServer(directory: string): McpServer {
     {
       title: "Change a database",
       description:
-        "Runs one SQL statement that changes data or the schema, in a transaction, and returns the number of affected rows (null if the database does not report it). The user approves every call after seeing the connection's name and the SQL. Works only on connections whose writable is true.",
+        "Runs one SQL statement that changes data or the schema, in a transaction, and returns the number of affected rows (null if the database does not report it). Dropping a SQLite table keeps the rows that reference it. The user approves every call after seeing the connection's name and the SQL. Works only on connections whose writable is true.",
       inputSchema: z.object({ connection, sql: statement }),
       annotations: {
         readOnlyHint: false,
@@ -153,7 +153,10 @@ export function createMcpServer(directory: string): McpServer {
         openWorldHint: false,
       },
       // 許可のルールやモードにかかわらず、呼ぶたびに利用者へ確かめる
-      _meta: { "anthropic/requiresUserInteraction": true },
+      _meta: {
+        "anthropic/requiresUserInteraction": true,
+        ui: { visibility: ["model"] },
+      },
     },
     ({ connection: name, sql }, { mcpReq: { signal } }) =>
       answer(async () => {

@@ -392,3 +392,26 @@ describe("ほかのプロセスが使っている SQLite", () => {
     },
   );
 });
+
+it("SQLite: テーブルを消しても、参照している行を消さない", async () => {
+  const db = new DatabaseSync(file);
+  db.exec(`
+    CREATE TABLE parent (id INTEGER PRIMARY KEY);
+    CREATE TABLE child (parent REFERENCES parent ON DELETE CASCADE);
+    INSERT INTO parent VALUES (1), (2);
+    INSERT INTO child VALUES (1), (2);
+  `);
+  db.close();
+  const driver = createSqlite(file);
+  for (const sql of [
+    "CREATE TABLE parent_new (id INTEGER PRIMARY KEY, x)",
+    "INSERT INTO parent_new SELECT id, 0 FROM parent",
+    "/* a */ -- b\n DROP TABLE parent",
+    "ALTER TABLE parent_new RENAME TO parent",
+  ])
+    await driver.write(sql);
+  expect((await read("SELECT parent FROM child")).rows).toEqual([[1], [2]]);
+  // 行を消すときは、外部キーの指定に従う
+  await driver.write("DELETE FROM parent WHERE id = 1");
+  expect((await read("SELECT parent FROM child")).rows).toEqual([[2]]);
+});

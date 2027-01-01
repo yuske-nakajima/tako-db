@@ -68,6 +68,8 @@ describe("ツール", () => {
       ({ _meta }) => _meta?.["anthropic/requiresUserInteraction"] === true,
     );
     expect(asking.map(({ name }) => name)).toEqual(["write"]);
+    // 結果の表からは呼べない
+    expect(asking[0]?._meta?.ui).toEqual({ visibility: ["model"] });
     expect(
       tools
         .filter(({ annotations }) => !annotations?.readOnlyHint)

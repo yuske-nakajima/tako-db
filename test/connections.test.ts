@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, expect, it } from "vitest";
@@ -105,4 +112,35 @@ it("壊れたファイルの中身を、エラーの文に入れない", async (
   await expect(connections.list()).rejects.toThrow(
     /^接続の一覧の形が違います$/,
   );
+});
+
+it("保存に失敗しても、パスワードの写しを残さない", async () => {
+  // 置き換える先がディレクトリだと、名前を変えるところで失敗する
+  mkdirSync(path.join(directory, "connections.json", "x"), {
+    recursive: true,
+  });
+  connections.list = async () => [];
+  await expect(
+    connections.save({ ...remote, password: WORD }, null),
+  ).rejects.toThrow();
+  expect(readdirSync(directory)).toEqual(["connections.json"]);
+});
+
+it("途中で終わった保存の写しを、次の保存で消す", async () => {
+  await connections.save({ ...remote, password: WORD }, null);
+  const left = "connections.json.00000000-0000-4000-8000-000000000001";
+  const writing = "connections.json.00000000-0000-4000-8000-000000000002";
+  const own = "connections.json.bak";
+  for (const name of [left, writing, own])
+    writeFileSync(path.join(directory, name), WORD);
+  const old = new Date(Date.now() - 120_000);
+  for (const name of [left, own])
+    utimesSync(path.join(directory, name), old, old);
+  await connections.remove("remote");
+  // ほかのプロセスが書いている途中の写しと、利用者のファイルは残す
+  expect(readdirSync(directory).sort()).toEqual([
+    "connections.json",
+    writing,
+    own,
+  ]);
 });
