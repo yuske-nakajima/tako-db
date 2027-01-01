@@ -38,7 +38,7 @@ The details are kept in `~/.tako/data/db/connections.json`, which only your user
 
 ## With Claude
 
-Ask "which customers ordered the most?" or "show me that column". Claude reads the schema, runs a query whose result appears as a table in the conversation, and lights up the table, column, or row in the pane. The rows that Claude reads become part of the conversation.
+Ask "which customers ordered the most?" or "show me that column". Claude reads the schema, runs a query whose result appears as a table in the conversation, and lights up the table, column, or row in the pane. The table starts with the rows Claude received. Scroll or press "Read more rows" to run the query again and read the rest. The rows that Claude reads become part of the conversation.
 
 Claude can change data only if you turn on "Let Claude change data" for that connection, and you approve every statement after reading it, whatever your permission settings are. This needs Claude Code 2.1.199 or later: **on an older version, your permission settings decide, so leave it off.** The pane itself never changes data.
 

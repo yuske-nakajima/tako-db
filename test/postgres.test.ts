@@ -424,12 +424,16 @@ describe("PostgreSQL のエラー", () => {
   });
 
   it("クエリのエラーから、ユーザーの名前を消す", async () => {
-    await expect(read("SELECT current_user::int")).rejects.toSatisfy(
-      (error: DbError) =>
-        error.code === "query" &&
-        error.message.includes("integer") &&
-        !error.message.includes("admin_user"),
-    );
+    for (const sql of [
+      "SELECT current_user::int",
+      "SELECT 'my_admin_user_2', current_user::int",
+    ])
+      await expect(read(sql)).rejects.toSatisfy(
+        (error: DbError) =>
+          error.code === "query" &&
+          error.message.includes("integer") &&
+          !error.message.includes("admin_user"),
+      );
   });
 
   it("SQL に書いた名前は隠さず、パスワードを言い当てたかも教えない", async () => {

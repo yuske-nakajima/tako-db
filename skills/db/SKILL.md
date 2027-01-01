@@ -19,6 +19,8 @@ Read the schema before you write SQL. SQLite and PostgreSQL differ in syntax: ch
 
 `write` runs one statement that changes data or the schema. The user approves every call. Before you call it, say what will change and how many rows, counted with `query`. If `writable` is false, tell the user that they can allow writing in the connection's settings. Never look for another way to write.
 
+`affected` is null when the database does not report a count, so read the data before you say what changed or run the statement again. `related` counts other rows that triggers and foreign keys changed (SQLite only).
+
 ## Point
 
 When you talk about a table, a column, or a row, call `mcp__tako__point` with the plugin `db`. This tool exists only in tako. `target` is one of these JSON strings:

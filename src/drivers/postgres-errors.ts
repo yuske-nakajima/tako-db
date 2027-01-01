@@ -40,16 +40,16 @@ export function queryError(
   { host, user }: PostgresConnection,
   sql: string,
 ): DbError {
+  // 前後に文字が続く名前は、別の名前とみなす
+  const find = (word: string) =>
+    new RegExp(
+      `(?<!\\w)${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`,
+      "gi",
+    );
   const message = [host, user]
-    .filter((word) => !sql.toLowerCase().includes(word.toLowerCase()))
+    .filter((word) => !find(word).test(sql))
     .reduce(
-      (text, word) => {
-        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        return text.replace(
-          new RegExp(`(?<![\\w])${escaped}(?![\\w])`, "g"),
-          "***",
-        );
-      },
+      (text, word) => text.replace(find(word), "***"),
       (error as Error).message,
     );
   return new DbError("query", message);
