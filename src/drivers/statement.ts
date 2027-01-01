@@ -47,8 +47,8 @@ export function buildStatement(
     return { sql: base, values: [] };
   // 末尾の ; は、包むと文の途中になる
   const inner = isTable ? base : trimEnd(base);
-  // クエリの結果には同じ名前の列がありうるので、絞り込むときは名前を付け直す
-  const isRenamed = !isTable && filters.length > 0;
+  // クエリの結果には同じ名前の列がありうるので、名前を付け直してから包む
+  const isRenamed = !isTable && columns.length > 0;
   const nameOf = (index: number) =>
     isRenamed ? `c${index}` : quoteName(columns[index] ?? "");
   const where = filters
@@ -64,7 +64,7 @@ export function buildStatement(
     ...key.map(quoteName),
   ].join(", ");
   const from = isRenamed
-    ? `WITH source(${columns.map((_, index) => nameOf(index)).join(", ")}) AS (${inner}\n) SELECT * FROM source`
+    ? `WITH tako_db_source(${columns.map((_, index) => nameOf(index)).join(", ")}) AS (${inner}\n) SELECT * FROM tako_db_source`
     : `SELECT * FROM (${inner}\n) AS source`;
   return {
     sql: `${from}${where && ` WHERE ${where}`}${order && ` ORDER BY ${order}`}`,

@@ -53,9 +53,12 @@ export function createHead(
       view.filters?.find(({ column }) => column === index)?.text ?? "";
     return input;
   });
+  const head = element("div", { className: "grid-head" });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const apply = () => {
     clearTimeout(timer);
+    // 打ち終わるのを待つ間に、別の表の見出しに替わっている
+    if (!head.parentNode) return;
     onFilter?.(
       inputs.flatMap(({ value: text }, column) =>
         text ? [{ column, text }] : [],
@@ -74,7 +77,6 @@ export function createHead(
     });
   }
 
-  const head = element("div", { className: "grid-head" });
   head.setAttribute("role", "row");
   head.append(element("div", { className: "grid-number" }));
   columns.forEach(({ name, type }, index) => {

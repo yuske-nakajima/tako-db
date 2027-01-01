@@ -1,7 +1,15 @@
 import { existsSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { DbError } from "../src/drivers/driver.js";
 import { createPostgres } from "../src/drivers/postgres.js";
 import { startPostgres, type TestServer } from "./postgres-server.js";
@@ -274,6 +282,36 @@ describe("PostgreSQL の構造", () => {
       ],
     });
   });
+});
+
+it("PostgreSQL: 確定の途中で切れたら、変わったかわからないと伝える", async () => {
+  await server.run(`
+    CREATE SCHEMA late;
+    CREATE TABLE late.t (x int);
+    CREATE FUNCTION late.wait() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN PERFORM pg_sleep(20); RETURN NULL; END $$;
+    CREATE CONSTRAINT TRIGGER slow AFTER INSERT ON late.t
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION late.wait();
+  `);
+  try {
+    const writing = driver()
+      .write("INSERT INTO late.t VALUES (1)")
+      .catch((error: DbError) => error);
+    await vi.waitFor(
+      async () =>
+        expect(
+          await server.run(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'COMMIT' AND state = 'active'",
+          ),
+        ).toHaveLength(1),
+      { timeout: 10_000 },
+    );
+    expect(await writing).toMatchObject({
+      message: expect.stringContaining("may or may not"),
+    });
+  } finally {
+    await server.run("DROP SCHEMA late CASCADE");
+  }
 });
 
 it("PostgreSQL: 同じ名前の列があっても、選んだ列で絞り込む", async () => {

@@ -11,6 +11,7 @@ import {
   SHORT_LENGTH,
   stopped,
   tooMany,
+  unknownResult,
 } from "./driver.js";
 import type { Answer, Job, Ready, Task } from "./sqlite-process.js";
 import { buildStatement, rename } from "./statement.js";
@@ -97,12 +98,9 @@ async function run<T>(
       if (isSettled) return;
       settle(() =>
         reject(
-          new DbError(
-            "query",
-            isCommitting
-              ? "SQLite stopped while committing. Read the data to see whether it changed."
-              : "SQLite stopped unexpectedly.",
-          ),
+          isCommitting
+            ? unknownResult()
+            : new DbError("query", "SQLite stopped unexpectedly."),
         ),
       );
     };

@@ -55,6 +55,17 @@ const isSameServer = (one: PostgresConnection, other: PostgresConnection) =>
   one.user === other.user &&
   one.ssl === other.ssl;
 
+export function isSameDatabase(one: Connection, other: Connection): boolean {
+  if (one.kind === "sqlite")
+    return other.kind === "sqlite" && one.file === other.file;
+  return (
+    other.kind === "postgresql" &&
+    one.host === other.host &&
+    one.port === other.port &&
+    one.database === other.database
+  );
+}
+
 /** 接続の情報を、本人だけが読めるファイルに置く。MCP とサーバーは、毎回ここから読む。 */
 export class Connections {
   #last: Promise<unknown> = Promise.resolve();

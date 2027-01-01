@@ -351,3 +351,40 @@ it("テーブルを選んでいなければ、接続だけを聞く場所に示�
   await app.open({ tab: "structure", table: null });
   expect(document.querySelector("#ask .hint")?.textContent).toBe("shop");
 });
+
+it("変えたばかりの列も指せる", async () => {
+  const target = { connection: "shop", table: "a", column: "note" };
+  expect(await highlight(target)).toBe(false);
+  db.exec("ALTER TABLE a ADD COLUMN note TEXT");
+  expect(await highlight(target)).toBe(true);
+  db.exec("DROP TABLE b; CREATE TABLE b (code TEXT PRIMARY KEY)");
+  db.exec("INSERT INTO b VALUES ('x')");
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  await byClaude("CREATE TABLE b");
+  expect(await highlight({ connection: "shop", table: "b", row: 1 })).toBe(
+    true,
+  );
+  expect(app.data.selection.value).toMatchObject({ key: { code: "x" } });
+});
+
+it("打ちかけの絞り込みを、次に開いたテーブルに当てない", async () => {
+  app.data.grid.toggleFilters({});
+  const filter = document.querySelectorAll<HTMLInputElement>(
+    "#content .grid-column input",
+  )[1];
+  if (!filter) throw new Error("欄がない");
+  filter.value = "a2";
+  filter.dispatchEvent(new InputEvent("input"));
+  await app.open({ table: "b" });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(cell(0, 1)).toBe("b1");
+  expect(app.data.selection.filters).toEqual([]);
+});
+
+it("同じ名前の列があるクエリを並べ替えても、列の名前を変えない", async () => {
+  await app.open({ tab: "query" });
+  await app.query.run("SELECT id, id FROM a");
+  headers()[1]?.click();
+  await vi.waitFor(() => expect(headers()[1]?.textContent).toBe("id ↑"));
+  expect(headers()[0]?.textContent).toBe("id");
+});

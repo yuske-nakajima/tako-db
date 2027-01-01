@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +11,7 @@ const { signal } = new AbortController();
 let api: Api;
 let history: History;
 let file: string;
+let directory: string;
 
 const save = (name: string, previous: string | null) =>
   api.handle(
@@ -25,7 +26,7 @@ const sqls = async (name: string) =>
   (await history.list(name)).map(({ sql }) => sql);
 
 beforeEach(async () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "tako-db-"));
+  directory = mkdtempSync(path.join(os.tmpdir(), "tako-db-"));
   file = path.join(directory, "shop.db");
   const db = new DatabaseSync(file);
   db.exec("CREATE TABLE t (x)");
@@ -48,6 +49,13 @@ beforeEach(async () => {
 it("接続の名前を変えても、履歴が付いてくる", async () => {
   await save("new name", "shop");
   expect(await sqls("new name")).toEqual(["SELECT 'shop'"]);
+  expect(await sqls("shop")).toEqual([]);
+  expect(await sqls("other")).toEqual(["SELECT 'other'"]);
+});
+
+it("同じ名前のまま別のデータベースに変えたら、履歴を消す", async () => {
+  file = `${file}.other`;
+  await save("shop", "shop");
   expect(await sqls("shop")).toEqual([]);
   expect(await sqls("other")).toEqual(["SELECT 'other'"]);
 });
@@ -81,6 +89,28 @@ it("同時に名前を変えて記録しても、履歴を落とさない", asyn
   expect(await sqls("new name")).toEqual(["SELECT 'shop'"]);
   const all = [...(await sqls("other")), ...(await sqls("moved"))];
   expect(all).toHaveLength(51);
+});
+
+it("2 つのプロセスが同時に書いても、履歴を落とさない", async () => {
+  const other = new History(directory);
+  const add = (target: History, sql: string) =>
+    target.add({ connection: "other", sql, at: 2, by: "user", error: null });
+  await Promise.all(
+    Array.from({ length: 20 }, async (_, index) => {
+      await add(other, `SELECT ${index}`);
+      await history.move(
+        index % 2 ? "shop" : "store",
+        index % 2 ? "store" : "shop",
+      );
+    }),
+  );
+  expect(await sqls("other")).toHaveLength(21);
+});
+
+it("残ったロックがあっても、記録を続ける", async () => {
+  mkdirSync(path.join(directory, "history.jsonl.lock"));
+  await history.move("shop", "store");
+  expect(await sqls("store")).toHaveLength(1);
 });
 
 it("あとで失敗した SQL も、1 度動いていれば指し示せる", async () => {

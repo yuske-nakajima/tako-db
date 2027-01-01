@@ -4,10 +4,12 @@ import {
   mkdir,
   readFile,
   rename,
+  rmdir,
   stat,
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { DbError } from "./drivers/driver.js";
 import type { HistoryEntry } from "./messages.js";
 
@@ -17,11 +19,21 @@ const MAX_SHOWN = 100;
 const MAX_BYTES = 1_000_000;
 const MAX_KEPT = 500;
 
-function report(error: unknown): void {
-  // 履歴がまだない
-  if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+/** これを過ぎても外れないロックは、書いている途中で終わったプロセスが残したものとみなす。 */
+const LOCK_MS = 2000;
+
+const report = (error: unknown) =>
   console.error("クエリの記録を書けません", (error as Error).name);
-}
+
+/** ディレクトリは、1 つのプロセスだけが作れる。 */
+const take = (lock: string) =>
+  mkdir(lock).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "EEXIST") return false;
+      throw error;
+    },
+  );
 
 /** 実行したクエリの記録。サーバーと MCP の両方が、1 行ずつ書き足す。 */
 export class History {
@@ -57,11 +69,14 @@ export class History {
   /** 記録に失敗しても、クエリの結果は返す。 */
   async add(entry: HistoryEntry): Promise<void> {
     try {
-      await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      await appendFile(this.#file, `${JSON.stringify(entry)}\n`, {
-        mode: 0o600,
+      await this.#exclusive(async () => {
+        await appendFile(this.#file, `${JSON.stringify(entry)}\n`, {
+          mode: 0o600,
+        });
+        const { size } = await stat(this.#file);
+        if (size > MAX_BYTES)
+          await this.#write((await this.#read()).slice(-MAX_KEPT));
       });
-      await this.#trim();
     } catch (error) {
       report(error);
     }
@@ -103,36 +118,40 @@ export class History {
 
   /** 接続の名前が変わったら履歴も移し、接続を外したら消す。 */
   async move(from: string, to: string | null): Promise<void> {
-    await this.#rewrite((entries) =>
-      entries.flatMap((entry) => {
-        if (entry.connection !== from) return [entry];
-        return to === null ? [] : [{ ...entry, connection: to }];
-      }),
-    ).catch(report);
+    await this.#exclusive(async () => {
+      const entries = await this.#read();
+      if (!entries.some(({ connection }) => connection === from)) return;
+      await this.#write(
+        entries.flatMap((entry) => {
+          if (entry.connection !== from) return [entry];
+          return to === null ? [] : [{ ...entry, connection: to }];
+        }),
+      );
+    }).catch(report);
   }
 
-  async #trim(): Promise<void> {
-    const { size } = await stat(this.#file);
-    if (size > MAX_BYTES)
-      await this.#rewrite((entries) => entries.slice(-MAX_KEPT));
+  async #write(entries: HistoryEntry[]): Promise<void> {
+    const draft = `${this.#file}.${randomUUID()}`;
+    await writeFile(
+      draft,
+      entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
+      { mode: 0o600 },
+    );
+    await rename(draft, this.#file);
   }
 
-  #rewrite(change: (entries: HistoryEntry[]) => HistoryEntry[]): Promise<void> {
+  /** サーバーと MCP のプロセスが、同時に書かないようにする。 */
+  #exclusive(action: () => Promise<void>): Promise<void> {
     const next = this.#last.then(async () => {
-      const sizeOf = async () => (await stat(this.#file)).size;
-      const draft = `${this.#file}.${randomUUID()}`;
-      // 書いている間にほかのプロセスが足した行を落とさない
-      for (let size = -1; size !== (await sizeOf()); ) {
-        size = await sizeOf();
-        await writeFile(
-          draft,
-          change(await this.#read())
-            .map((entry) => `${JSON.stringify(entry)}\n`)
-            .join(""),
-          { mode: 0o600 },
-        );
+      await mkdir(this.directory, { recursive: true, mode: 0o700 });
+      const lock = `${this.#file}.lock`;
+      const limit = Date.now() + LOCK_MS;
+      while (!(await take(lock)) && Date.now() < limit) await setTimeout(20);
+      try {
+        await action();
+      } finally {
+        await rmdir(lock).catch(() => {});
       }
-      await rename(draft, this.#file);
     });
     this.#last = next.catch(() => {});
     return next;

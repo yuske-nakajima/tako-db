@@ -48,6 +48,13 @@ export const notRead = () =>
 export const tooMany = () =>
   new DbError("statements", "Pass exactly one SQL statement.");
 
+/** 確定している間に接続が切れた。変わったかどうかは、読まないとわからない。 */
+export const unknownResult = () =>
+  new DbError(
+    "query",
+    "The connection was lost while committing, so the change may or may not be saved. Read the data before trying again.",
+  );
+
 export function stopped(signal: AbortSignal | undefined): DbError {
   return signal?.aborted
     ? new DbError("cancelled", "The query was cancelled.")

@@ -37,7 +37,9 @@ async function read(
     arguments: {
       ...source,
       offset,
-      ...(order ? { sort: order } : {}),
+      ...(order
+        ? { sort: order, columns: grid.columns.map(({ name }) => name) }
+        : {}),
       ...(full ? { full } : {}),
     },
   });

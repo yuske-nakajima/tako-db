@@ -6,7 +6,6 @@ import {
 import { parseTarget, type Target } from "../../target.js";
 import { need } from "../dom.js";
 import type { App } from "./app.js";
-import type { Tab } from "./location.js";
 import { request } from "./request.js";
 import type { ResultPanel } from "./result.js";
 
@@ -26,22 +25,29 @@ function findCell(
   return grid.find(position, index);
 }
 
-type Found = "found" | "missing" | "failed";
-
-/** スキーマを省いたら、ないものと public の順に探す。 */
+/**
+ * テーブルを開き、光らせる要素を返す。スキーマを省いたら、ないものと public の順に探す。
+ * @returns 見つからなければ null。行を読めないか、待つ間に利用者が別の場所を開いたら false
+ */
 async function openTable(
   app: App,
-  { connection, schema, table }: Extract<Target, { table: string }>,
-  tab: Tab,
-): Promise<Found> {
+  target: Extract<Target, { table: string }>,
+): Promise<HTMLElement | null | false> {
+  const { connection, schema, table, column, row } = target;
+  // 列だけなら、型やキーの見える構造を開く
+  const tab = row === undefined && column !== undefined ? "structure" : "data";
   for (const place of schema === undefined ? [null, "public"] : [schema]) {
-    const change = { connection, schema: place, table, tab };
-    if (await app.open(change, true)) return "found";
-    if (app.location.connection !== connection) return "missing";
-    // 行を読めなかったか、待つ間に利用者が別のテーブルを開いた
-    if (app.table) return "failed";
+    const change = { connection, schema: place, table, tab } as const;
+    if (await app.open(change, true))
+      return tab === "data"
+        ? findCell(app.data, target)
+        : need("content").querySelector<HTMLElement>(
+            `[data-column="${CSS.escape(column ?? "")}"]`,
+          );
+    if (app.location.connection !== connection) return null;
+    if (app.table) return false;
   }
-  return "missing";
+  return null;
 }
 
 /** 対象を開き、光らせる要素を返す。行の番号は、並べ替えのない今のデータで数える。 */
@@ -63,21 +69,12 @@ async function open(app: App, target: Target): Promise<HTMLElement | null> {
     return findCell(query.result, target);
   }
   if (!("table" in target)) return null;
-  const { column, row } = target;
-  // 列だけなら、型やキーの見える構造を開く
-  const tab = row === undefined && column !== undefined ? "structure" : "data";
-  if (!app.data.isFresh(lastAt)) app.forgetData();
-  let found = await openTable(app, target, tab);
-  if (found === "missing") {
-    // 作ったばかりのテーブルを、画面がまだ読んでいないことがある
-    await app.refresh();
-    found = await openTable(app, target, tab);
-  }
-  if (found !== "found") return null;
-  if (tab === "data") return findCell(app.data, target);
-  return need("content").querySelector<HTMLElement>(
-    `[data-column="${CSS.escape(column ?? "")}"]`,
-  );
+  app.forget(lastAt);
+  const found = await openTable(app, target);
+  if (found !== null) return found || null;
+  // ほかのプログラムが作ったテーブルや列を、画面がまだ読んでいないことがある
+  await app.refresh();
+  return (await openTable(app, target)) || null;
 }
 
 let clear: (() => void) | undefined;

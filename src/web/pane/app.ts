@@ -43,6 +43,7 @@ export class App {
   #schema: Schema | null = null;
   /** 構造を読んだ接続。 */
   #loaded: string | null = null;
+  #schemaAt = 0;
   #shownData: string | null = null;
   #turn = 0;
   location: Location = {
@@ -103,11 +104,13 @@ export class App {
         this.data.clear();
         this.#list.show(null);
         this.#hint(messages.loading);
+        const startedAt = Date.now();
         const schema = wanted.connection
           ? await readSchema(wanted.connection)
           : null;
         if (turn !== this.#turn) return false;
         this.#schema = schema;
+        this.#schemaAt = startedAt;
         this.#loaded = wanted.connection;
         this.#list.show(schema);
       }
@@ -171,9 +174,10 @@ export class App {
     return isRead;
   }
 
-  /** 次に表を開くときに、並べ替えと絞り込みを外して行を読み直す。 */
-  forgetData(): void {
-    this.#shownData = null;
+  /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
+  forget(lastAt: number): void {
+    if (this.#schemaAt <= lastAt) this.#loaded = null;
+    if (!this.data.isFresh(lastAt)) this.#shownData = null;
   }
 
   /** 構造と行を読み直す。 */

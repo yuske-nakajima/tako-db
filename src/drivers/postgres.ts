@@ -1,7 +1,7 @@
 import type { FieldDef } from "pg";
 import type { PostgresConnection } from "../connections.js";
 import type { Cell, ResultColumn } from "../messages.js";
-import { type Driver, SHORT_LENGTH } from "./driver.js";
+import { type Driver, SHORT_LENGTH, unknownResult } from "./driver.js";
 import { readTables } from "./postgres-schema.js";
 import { type Query, withSession } from "./postgres-session.js";
 import { buildStatement, rename, trimStart } from "./statement.js";
@@ -103,7 +103,14 @@ export function createPostgres(connection: PostgresConnection): Driver {
         const { command, rowCount } = await query(sql);
         // 確定したのに、止めたと伝えることがないようにする
         finish();
-        await query("COMMIT");
+        await query("COMMIT").catch((error) => {
+          const { severity, code = "" } = error as {
+            severity?: string;
+            code?: string;
+          };
+          // 57P は、サーバーが接続を切った知らせ。ほかは、確定せずに取り消している
+          throw severity && !code.startsWith("57P") ? error : unknownResult();
+        });
         if (/^(?:INSERT|UPDATE|DELETE|MERGE)$/.test(command))
           return { affected: rowCount ?? 0 };
         // WITH の中で変えた行の数は、PostgreSQL が返さない

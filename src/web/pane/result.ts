@@ -45,11 +45,7 @@ export class ResultPanel {
   constructor(onSelect: () => void) {
     this.grid = new Grid({
       onSort: (sort) => this.#loader.sort(sort),
-      onFilter: (filters) =>
-        this.#loader.filter(
-          filters,
-          this.grid.columns.map(({ name }) => name),
-        ),
+      onFilter: (filters) => this.#loader.filter(filters),
       onMore: () => this.#loader.next(this.grid.rows.length),
       onSelect: () => {
         this.#value.hide();

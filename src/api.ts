@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { type Connection, type Connections, toInfo } from "./connections.js";
+import {
+  type Connection,
+  type Connections,
+  isSameDatabase,
+  toInfo,
+} from "./connections.js";
 import { toCsv } from "./csv.js";
 import { connect } from "./drivers/connect.js";
 import { FULL_LENGTH } from "./drivers/driver.js";
@@ -38,7 +43,8 @@ const view = z.object({
     )
     .max(100)
     .optional(),
-  columns: z.array(column).max(10_000).optional(),
+  // 名前を付けていない式の列は、式の全体が名前になる
+  columns: z.array(z.string().max(1_000_000)).max(10_000).optional(),
 });
 const reading = z.object({ connection: name, source, view });
 const INPUTS = {
@@ -101,9 +107,14 @@ export class Api {
         return (await connections.list()).map(toInfo);
       case "save": {
         const { connection, previous } = parse(INPUTS.save, body);
+        const all = await connections.list();
+        const old = all.find(({ name }) => name === previous);
         const name = await connections.save(connection, previous);
-        if (previous !== null && previous !== name)
-          await history.move(previous, name);
+        if (!old) return {};
+        // 別のデータベースに変えたら、前のデータベースの履歴で SQL を動かさせない
+        if (!isSameDatabase(old, await this.#find(name)))
+          await history.move(old.name, null);
+        else if (old.name !== name) await history.move(old.name, name);
         return {};
       }
       case "remove": {

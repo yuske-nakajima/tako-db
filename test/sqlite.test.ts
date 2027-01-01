@@ -272,6 +272,26 @@ it("SQLite: 同じ名前の列があっても、選んだ列で絞り込む", as
   });
 });
 
+it("SQLite: source という名前のテーブルも、並べ替えと絞り込みができる", async () => {
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE source (id); INSERT INTO source VALUES (1), (2)");
+  db.close();
+  const long = `id /* ${"x".repeat(1200)} */ + 0`;
+  expect(
+    await createSqlite(file).read(
+      { sql: `SELECT id, id, ${long} FROM source` },
+      { columns: ["id", "id", long], sort: { column: 1, descending: true } },
+      PAGE,
+    ),
+  ).toMatchObject({
+    columns: [{ name: "id" }, { name: "id" }, { name: long }],
+    rows: [
+      [2, 2, 2],
+      [1, 1, 1],
+    ],
+  });
+});
+
 it("SQLite: 親が許すまで、書き込みを確定しない", async () => {
   const names = async () =>
     (await read("SELECT name FROM customers ORDER BY id")).rows.flat();
@@ -310,6 +330,8 @@ describe("SQLite のファイルの場所", () => {
 
   it.each([
     "PRAGMA database_list",
+    "EXPLAIN PRAGMA database_list",
+    "explain /* a */ query plan PRAGMA database_list",
     '/* a */ PRAGMA/**/main."database_list"',
     "SELECT '--', file FROM \"pragma_database_list\"",
     "SELECT hex(file) FROM pragma_Database_List",

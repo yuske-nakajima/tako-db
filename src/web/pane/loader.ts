@@ -23,6 +23,7 @@ export class RowLoader {
   plainAt = 0;
   /** 読んでいる途中の、並べ替えと絞り込み。 */
   #wanted: View = {};
+  #columns: string[] = [];
   #failedAt = 0;
   #running: AbortController | null = null;
 
@@ -51,15 +52,17 @@ export class RowLoader {
 
   sort(sort: View["sort"]): void {
     const { sort: _, ...rest } = this.#wanted;
-    void this.#load(0, sort ? { ...rest, sort } : rest);
+    this.#arrange(sort ? { ...rest, sort } : rest);
   }
 
-  filter(filters: NonNullable<View["filters"]>, columns: string[]): void {
-    const { filters: _, columns: __, ...rest } = this.#wanted;
-    void this.#load(
-      0,
-      filters.length > 0 ? { ...rest, filters, columns } : rest,
-    );
+  filter(filters: NonNullable<View["filters"]>): void {
+    const { filters: _, ...rest } = this.#wanted;
+    this.#arrange(filters.length > 0 ? { ...rest, filters } : rest);
+  }
+
+  #arrange({ columns: _, ...view }: View): void {
+    const isArranged = view.sort || view.filters;
+    void this.#load(0, isArranged ? { ...view, columns: this.#columns } : view);
   }
 
   /** @param offset 読み終えた行の数 */
@@ -93,8 +96,10 @@ export class RowLoader {
       );
       if (this.#running !== running) return false;
       this.view = view;
-      if (offset === 0)
+      if (offset === 0) {
         this.plainAt = view.sort || view.filters ? 0 : startedAt;
+        this.#columns = page.columns.map(({ name }) => name);
+      }
       this.more = page.more;
       this.events.onPage(page, offset);
       return true;

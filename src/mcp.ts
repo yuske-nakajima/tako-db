@@ -115,16 +115,20 @@ export function createMcpServer(directory: string): McpServer {
             descending: z.boolean(),
           })
           .optional(),
+        columns: z.array(z.string()).max(10_000).optional(),
         full: z.boolean().optional(),
       }),
       annotations: READ,
       _meta: { ui: { visibility: ["app"] } },
     },
-    ({ connection: name, sql, offset, sort, full }, { mcpReq: { signal } }) =>
+    (
+      { connection: name, sql, offset, sort, columns, full },
+      { mcpReq: { signal } },
+    ) =>
       answer(async () =>
         connect(await connections.find(name)).read(
           { sql },
-          sort ? { sort } : {},
+          sort ? { sort, ...(columns ? { columns } : {}) } : {},
           {
             offset,
             limit: full ? 1 : 200,

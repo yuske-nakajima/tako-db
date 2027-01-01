@@ -48,12 +48,21 @@ class Refused extends Error {
   }
 }
 
+/** EXPLAIN を付けても、実行の手順の中にファイルの場所が出る。 */
+function isPragma(sql: string): boolean {
+  const text = trimStart(sql);
+  const explain = /^(?:explain|query|plan)\b/i.exec(text)?.[0];
+  return explain
+    ? isPragma(text.slice(explain.length))
+    : /^pragma\b/i.test(text);
+}
+
 /** node:sqlite は、2 つ目からの文を黙って捨てる。残りに文があれば断る。 */
 function prepare(db: DatabaseSync, sql: string): StatementSync {
   // ファイルの場所を返す。SQL の中では、この名前を別の書き方にできない
   if (
     /\bpragma_database_list\b/i.test(sql) ||
-    (/database_list/i.test(sql) && /^pragma\b/i.test(trimStart(sql)))
+    (/database_list/i.test(sql) && isPragma(sql))
   )
     throw new Error("database_list is not available here.");
   const isBlank = (text: string) =>
