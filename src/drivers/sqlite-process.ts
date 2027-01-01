@@ -7,9 +7,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Cell, Rows, Schema, Written } from "../messages.js";
+import { MAX_RESULT, sizeOfRow } from "./result-size.ts";
+import { trimStart } from "./sql-tokens.ts";
 import { prepare, Refused, toCell } from "./sqlite-prepare.ts";
 import { readSchema } from "./sqlite-schema.ts";
-import { type Statement, trimStart } from "./statement.ts";
+import type { Statement } from "./statement.ts";
 
 export type Task =
   | { kind: "schema" }
@@ -30,7 +32,7 @@ export interface Job {
 
 export type Answer =
   | { value: Schema | Rows | Written }
-  | { error: "connect" | "query" | "not-read" | "statements"; message: string };
+  | { error: "query" | Refused["code"]; message: string };
 
 /** 書き込みの文が終わり、確定を待っている。 */
 export interface Ready {
@@ -44,7 +46,7 @@ function read(
   db: DatabaseSync,
   { sql, values, offset, limit, maxLength }: Task & { kind: "read" },
 ): Rows {
-  const statement = prepare(db, sql);
+  const statement = prepare(db, sql, values.length > 0);
   const columns = statement.columns();
   // ATTACH、VACUUM INTO、BEGIN は読み取り専用の接続でも動くが、列を返さない
   if (columns.length === 0) throw new Refused("not-read");
@@ -53,15 +55,19 @@ function read(
   const rows: Cell[][] = [];
   let position = 0;
   let more = false;
+  let size = 0;
   for (const row of statement.iterate(...values)) {
     if (position++ < offset) continue;
     if (rows.length === limit) {
       more = true;
       break;
     }
-    rows.push(
-      (row as unknown as unknown[]).map((value) => toCell(value, maxLength)),
+    const cells = (row as unknown as unknown[]).map((value) =>
+      toCell(value, maxLength),
     );
+    size += sizeOfRow(cells);
+    if (size > MAX_RESULT) throw new Refused("too-large");
+    rows.push(cells);
   }
   return {
     columns: columns.map(({ name, type }) => ({ name, type: type ?? "" })),
@@ -115,7 +121,8 @@ const NEEDS_ROLLBACK = 776;
 function open({ file, task }: Job): DatabaseSync {
   const readOnly = task.kind === "schema" || task.kind === "read";
   // 外部キーが有効だと、DROP TABLE は先に行を消し、参照しているテーブルの行まで変える
-  const isDrop = task.kind === "write" && /^drop\b/i.test(trimStart(task.sql));
+  const isDrop =
+    task.kind === "write" && /^drop\b/i.test(trimStart(task.sql, "sqlite"));
   try {
     try {
       return connect(file, readOnly, !isDrop);

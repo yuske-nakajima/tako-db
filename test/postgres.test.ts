@@ -116,7 +116,29 @@ describe("PostgreSQL の読み取り", () => {
     expect(filtered.rows).toEqual([["3", "100%", "x"]]);
   });
 
+  it("E で始まる文字列と入れ子のコメントがあっても、並べ替える", async () => {
+    const result = await driver().read(
+      { sql: "SELECT E'it\\'s -- x' AS a /* b /* ; */ c */; -- d" },
+      { sort: { column: 0, descending: false } },
+      PAGE,
+    );
+    expect(result.rows).toEqual([["it's -- x"]]);
+  });
+
+  it("大きすぎる結果は、集めるのをやめる", async () => {
+    await expect(
+      driver().read(
+        {
+          sql: "SELECT repeat('x', 5000000) FROM generate_series(1, 100)",
+        },
+        {},
+        { ...PAGE, maxLength: Number.MAX_SAFE_INTEGER },
+      ),
+    ).rejects.toMatchObject({ code: "too-large" });
+  });
+
   it.each([
+    "/* a /* b */ c */ EXPLAIN SELECT * FROM customers",
     "EXPLAIN SELECT * FROM customers",
     "SHOW server_version",
     "VALUES (1)",
@@ -152,6 +174,8 @@ describe("PostgreSQL の読み取り", () => {
     "COPY customers TO '$dir/out'",
     "COPY customers TO PROGRAM 'touch $dir/out'",
     "COPY (SELECT 1) TO STDOUT",
+    "/* a /* b */ explain */ COPY (SELECT 1) TO PROGRAM 'touch $dir/out'",
+    "--a\rCOPY (SELECT 1) TO PROGRAM 'touch $dir/out' /*\nexplain */",
     "PREPARE p AS DELETE FROM customers",
     "TRUNCATE customers",
     "NOTIFY a",

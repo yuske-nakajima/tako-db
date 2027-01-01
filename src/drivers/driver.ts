@@ -28,7 +28,13 @@ export const SHORT_LENGTH = 1000;
 export const FULL_LENGTH = 1_000_000;
 
 export type FailureCode =
-  "connect" | "query" | "cancelled" | "timeout" | "not-read" | "statements";
+  | "connect"
+  | "query"
+  | "cancelled"
+  | "timeout"
+  | "not-read"
+  | "statements"
+  | "too-large";
 
 /** message は Claude にも見せる。接続先の情報を入れない。 */
 export class DbError extends Error {
@@ -47,6 +53,12 @@ export const notRead = () =>
   );
 export const tooMany = () =>
   new DbError("statements", "Pass exactly one SQL statement.");
+
+export const tooLarge = () =>
+  new DbError(
+    "too-large",
+    "The result is too large. Read fewer rows or columns.",
+  );
 
 /** 確定している間に接続が切れた。変わったかどうかは、読まないとわからない。 */
 export const unknownResult = () =>

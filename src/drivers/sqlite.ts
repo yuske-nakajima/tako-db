@@ -10,6 +10,7 @@ import {
   type RunOptions,
   SHORT_LENGTH,
   stopped,
+  tooLarge,
   tooMany,
   unknownResult,
 } from "./driver.js";
@@ -35,6 +36,7 @@ function toError(
   if (error === "connect") return cannotOpen();
   if (error === "not-read") return notRead();
   if (error === "statements") return tooMany();
+  if (error === "too-large") return tooLarge();
   return new DbError("query", message.replaceAll(file, "(file)"));
 }
 
@@ -120,12 +122,7 @@ export function createSqlite(file: string): Driver {
       view,
       { offset, limit, maxLength = SHORT_LENGTH, ...options },
     ) => {
-      const { names, ...statement } = buildStatement(
-        source,
-        view,
-        () => "?",
-        "LIKE",
-      );
+      const { names, ...statement } = buildStatement(source, view, "sqlite");
       const rows = await run<Rows>(
         file,
         {

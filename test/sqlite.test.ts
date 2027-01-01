@@ -415,3 +415,35 @@ it("SQLite: テーブルを消しても、参照している行を消さない",
   await driver.write("DELETE FROM parent WHERE id = 1");
   expect((await read("SELECT parent FROM child")).rows).toEqual([[2]]);
 });
+
+it.each(["?", "?1", ":name", "@name", "$name"])(
+  "SQLite: 値のない引数がある文を断る: %s",
+  async (parameter) => {
+    const driver = createSqlite(file);
+    for (const run of [
+      () => driver.write(`UPDATE customers SET note = ${parameter}`),
+      () => read(`SELECT ${parameter}`),
+    ])
+      await expect(run()).rejects.toMatchObject({
+        code: "query",
+        message: expect.stringContaining("parameter"),
+      });
+    // 文字列の中の同じ文字は、引数ではない
+    await driver.write(`UPDATE customers SET note = '${parameter}'`);
+    expect((await read("SELECT DISTINCT note FROM customers")).rows).toEqual([
+      [parameter],
+    ]);
+  },
+);
+
+it("SQLite: 大きすぎる結果は、集めるのをやめる", async () => {
+  await expect(
+    createSqlite(file).read(
+      {
+        sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) SELECT hex(zeroblob(2500000)) FROM n",
+      },
+      {},
+      { ...PAGE, maxLength: Number.MAX_SAFE_INTEGER },
+    ),
+  ).rejects.toMatchObject({ code: "too-large" });
+});

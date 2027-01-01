@@ -1,6 +1,8 @@
 import type { FieldDef } from "pg";
 import type { Cell } from "../messages.js";
+import { tooLarge } from "./driver.js";
 import type { Query } from "./postgres-session.js";
+import { MAX_RESULT, sizeOfRow } from "./result-size.js";
 
 const BOOLEAN = 16;
 const BYTEA = 17;
@@ -53,12 +55,17 @@ export async function fetchRows(
   const cells: Cell[][] = [];
   let size = FIRST_ROWS;
   let longest = 1;
+  let total = 0;
   while (true) {
     const wanted = Math.min(size, count - cells.length);
     const { fields, rows } = await query(
       `FETCH FORWARD ${wanted} FROM ${cursor}`,
     );
-    cells.push(...toCells(rows, fields, maxLength));
+    for (const row of toCells(rows, fields, maxLength)) {
+      total += sizeOfRow(row);
+      cells.push(row);
+    }
+    if (total > MAX_RESULT) throw tooLarge();
     if (rows.length < wanted || cells.length >= count)
       return { fields, rows: cells };
     for (const row of rows)

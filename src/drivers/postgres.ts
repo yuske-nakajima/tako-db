@@ -5,7 +5,8 @@ import { type Driver, SHORT_LENGTH, unknownResult } from "./driver.js";
 import { type Fetched, fetchRows, toCells } from "./postgres-rows.js";
 import { readTables } from "./postgres-schema.js";
 import { type Query, withSession } from "./postgres-session.js";
-import { buildStatement, rename, trimStart } from "./statement.js";
+import { trimStart } from "./sql-tokens.js";
+import { buildStatement, rename } from "./statement.js";
 
 async function readTypes(
   query: Query,
@@ -51,12 +52,13 @@ export function createPostgres(connection: PostgresConnection): Driver {
         const { sql, values, names } = buildStatement(
           source,
           view,
-          (index) => `$${index}`,
-          "ILIKE",
+          "postgresql",
         );
         let result: Fetched;
-        if (/^(?:explain|show)\b/i.test(trimStart(sql))) {
-          const { fields, rows } = await query(sql, values);
+        // 調べた文字列をそのまま実行し、コメントの読み違いで、ほかの文が動くことを防ぐ
+        const text = trimStart(sql, "postgresql");
+        if (/^(?:explain|show)\b/i.test(text)) {
+          const { fields, rows } = await query(text, values);
           const wanted = rows.slice(offset, offset + limit + 1);
           result = { fields, rows: toCells(wanted, fields, maxLength) };
         } else {
@@ -83,13 +85,17 @@ export function createPostgres(connection: PostgresConnection): Driver {
           const { command, rowCount } = await query(sql);
           // 確定したのに、止めたと伝えることがないようにする
           finish();
-          await query("COMMIT").catch((error) => {
+          await query("COMMIT").catch(async (error) => {
+            // 取り消しが確かなのは、サーバーが誤りを返し、接続がそのまま使えるときだけ
             const { severity, code = "" } = error as {
               severity?: string;
               code?: string;
             };
-            // 57P は、サーバーが接続を切った知らせ。ほかは、確定せずに取り消している
-            throw severity && !code.startsWith("57P") ? error : unknownResult();
+            if (!severity || /^(?:08|57P)/.test(code)) throw unknownResult();
+            await query("SELECT 1").catch(() => {
+              throw unknownResult();
+            });
+            throw error;
           });
           // DO、CALL、TRUNCATE や、WITH の中で変えた行の数は、PostgreSQL が返さない
           const isCounted = /^(?:INSERT|UPDATE|DELETE|MERGE)$/.test(command);

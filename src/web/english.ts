@@ -87,6 +87,7 @@ export const ENGLISH = {
     statements: "Enter exactly one SQL statement.",
     cancelled: "Stopped.",
     timeout: "Stopped because it took too long.",
+    "too-large": "The result is too large. Read fewer rows or columns.",
     exists: "Another connection has this name.",
     password: "The server changed. Enter the password again.",
     invalid: "Check what you entered.",

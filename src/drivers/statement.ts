@@ -1,4 +1,5 @@
 import type { Rows, Source, View } from "../messages.js";
+import { type Dialect, trimEnd } from "./sql-tokens.js";
 
 /** 名前を SQL に書く形にする。SQLite と PostgreSQL で同じ。 */
 export const quoteName = (name: string) => `"${name.replaceAll('"', '""')}"`;
@@ -6,25 +7,6 @@ export const quoteName = (name: string) => `"${name.replaceAll('"', '""')}"`;
 export interface Statement {
   sql: string;
   values: string[];
-}
-
-/** 引用符の中、コメント、空白と ; 、それ以外の 1 文字。 */
-const TOKEN =
-  /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|(\$\w*\$)[\s\S]*?\1|(?<blank>--[^\n]*|\/\*[\s\S]*?\*\/|[\s;]+)|[\s\S]/g;
-
-/** 末尾の ; とコメントを外す。引用符の中の同じ文字は残す。 */
-export function trimEnd(sql: string): string {
-  let end = 0;
-  for (const { 0: text, index, groups } of sql.matchAll(TOKEN))
-    if (groups?.blank === undefined) end = index + text.length;
-  return sql.slice(0, end);
-}
-
-/** 先頭の空白とコメントを外す。 */
-export function trimStart(sql: string): string {
-  for (const { index, groups } of sql.matchAll(TOKEN))
-    if (groups?.blank === undefined) return sql.slice(index);
-  return "";
 }
 
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
@@ -36,17 +18,19 @@ const escapeLike = (text: string) => text.replace(/[\\%_]/g, "\\$&");
 export function buildStatement(
   source: Source,
   { sort, key = [], filters = [], columns = [] }: View,
-  parameter: (index: number) => string,
-  like: "LIKE" | "ILIKE",
+  dialect: Dialect,
 ): Statement & { names?: string[] } {
   const isTable = "table" in source;
+  const like = dialect === "postgresql" ? "ILIKE" : "LIKE";
+  const parameter = (index: number) =>
+    dialect === "postgresql" ? `$${index}` : "?";
   const base = isTable
     ? `SELECT * FROM ${source.schema === null ? "" : `${quoteName(source.schema)}.`}${quoteName(source.table)}`
     : source.sql;
   if (!sort && key.length === 0 && filters.length === 0)
     return { sql: base, values: [] };
   // 末尾の ; は、包むと文の途中になる
-  const inner = isTable ? base : trimEnd(base);
+  const inner = isTable ? base : trimEnd(base, dialect);
   // クエリの結果には同じ名前の列がありうるので、名前を付け直してから包む
   const isRenamed = !isTable && columns.length > 0;
   const nameOf = (index: number) =>

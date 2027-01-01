@@ -71,6 +71,33 @@ it("確定の返事が届かないままなら、変わったかわからない�
   });
 }, 15_000);
 
+it("確定の途中で中継が切ったときも、変わったかわからないと伝える", async () => {
+  const fields = Buffer.from(
+    "SFATAL\0VFATAL\0C08P01\0Mserver conn crashed?\0\0",
+  );
+  const head = Buffer.from("E\0\0\0\0");
+  head.writeInt32BE(fields.length + 4, 1);
+  const lastWords = Buffer.concat([head, fields]);
+  await through({ silentAfter: "COMMIT", lastWords }, async (driver) => {
+    await expect(
+      driver.write("INSERT INTO notes VALUES (3)"),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining("may or may not"),
+    });
+  });
+});
+
+it("確定のときの誤りは、そのまま伝える", async () => {
+  await server.run(
+    "CREATE TABLE once (id int UNIQUE DEFERRABLE INITIALLY DEFERRED); INSERT INTO once VALUES (1)",
+  );
+  await expect(
+    createPostgres(server.admin).write("INSERT INTO once VALUES (1)"),
+  ).rejects.toMatchObject({
+    message: expect.stringContaining("unique constraint"),
+  });
+});
+
 it("大きな値の行は、少しずつ読む", async () => {
   await through({}, async (driver, events) => {
     const { rows, more } = await driver.read(

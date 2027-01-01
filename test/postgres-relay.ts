@@ -11,6 +11,8 @@ export interface Relay {
 export interface RelayOptions {
   /** この文を送ったあと、サーバーからの返事を届けない。 */
   silentAfter?: string;
+  /** 返事を届けなくしたあとに、代わりに送って接続を切る。 */
+  lastWords?: Buffer;
   /** 2 本目の接続をつなぐまでの時間。 */
   secondDelay?: number;
 }
@@ -25,7 +27,7 @@ function* messages(data: Buffer): Generator<[string, Buffer]> {
 
 export async function startRelay(
   target: number,
-  { silentAfter, secondDelay = 0 }: RelayOptions = {},
+  { silentAfter, lastWords, secondDelay = 0 }: RelayOptions = {},
 ): Promise<Relay> {
   const events: string[] = [];
   const sockets: Socket[] = [];
@@ -47,7 +49,9 @@ export async function startRelay(
           // 名前のない準備済みの文。先頭の 0 のあとが SQL
           const sql = body.subarray(1, body.indexOf(0, 1)).toString();
           events.push(`${id}: ${sql}`);
-          if (sql === silentAfter) isSilent = true;
+          if (sql !== silentAfter) continue;
+          isSilent = true;
+          if (lastWords) client.end(lastWords);
         }
         isStarted = true;
         upstream.write(data);
