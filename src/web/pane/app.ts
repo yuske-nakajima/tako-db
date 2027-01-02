@@ -45,7 +45,7 @@ export class App {
         pointed: false,
       }),
     onTab: (tab) => void this.open({ tab }),
-    onRefresh: () => void this.refresh(),
+    onRefresh: () => void this.refresh().then(() => this.#viewing.rearrange()),
     onEdit: (isNew) => void this.#edit(isNew),
   });
   readonly known = new KnownConnections();
@@ -177,6 +177,15 @@ export class App {
     return isRead && turn === this.#turn;
   }
 
+  /** 添えた場所が、読んだ構造にあるか。 */
+  has(place: Place): boolean {
+    return (
+      !("table" in place) ||
+      findTable(this.#schema, { schema: place.schema, table: place.table }) !==
+        null
+    );
+  }
+
   /** Claude が開いたテーブルでも、利用者が中を選んだら、利用者が開いた場所にする。 */
   adopt(place: Place): void {
     const { connection, schema, table, pointed } = this.location;
@@ -199,29 +208,45 @@ export class App {
 
   /** 構造と行を読み直す。 */
   async refresh(): Promise<void> {
+    const { connection } = this.location;
+    const current = this.known.find(connection);
     try {
       await this.known.read();
     } catch (error) {
       this.fail(error);
       return;
     }
+    if (!isSameDatabase(current, this.known.find(connection)))
+      this.#forgetAll();
     this.#loaded = undefined;
     await this.open({}, true);
+  }
+
+  /** 同じ名前のまま別のデータベースに変わったので、前の結果と、添えたものを残さない。 */
+  #forgetAll(): void {
+    this.query.reset(null);
+    this.#viewing.clear();
   }
 
   async #edit(isNew: boolean): Promise<void> {
     const current = isNew ? null : this.known.find(this.location.connection);
     const name = await editConnection(current);
     if (name === undefined) return;
-    await this.known.read().catch((error) => this.fail(error));
-    if (!isSameDatabase(current, this.known.find(name))) this.#viewing.clear();
-    // 同じ名前のまま、別のデータベースに変わっていることがある
-    this.query.reset(null);
+    const isRead = await this.known.read().then(
+      () => true,
+      (error) => {
+        this.fail(error);
+        return false;
+      },
+    );
+    const isSame = isSameDatabase(current, this.known.find(name));
+    if (!isRead || !isSame) this.#forgetAll();
     this.#loaded = undefined;
     await this.open(
       current && name === current.name
         ? { connection: name }
         : { connection: name, schema: null, table: null, pointed: false },
     );
+    this.#viewing.rearrange();
   }
 }

@@ -7,8 +7,8 @@ import type { Selection } from "./selection.js";
 import type { ResultSource } from "./source.js";
 
 const PLUGIN = "db";
-/** 添える値の長さ。続きは、Claude がツールで読む。 */
-const MAX_VALUE = 2000;
+/** 添える値の長さ。1000 バイトのバイナリーを `\x` と 16 進数で書ける。続きは、Claude がツールで読む。 */
+const MAX_VALUE = 2002;
 
 /** 選んだテーブルか、実行したクエリ。 */
 export type Place = { connection: string } & (
@@ -42,7 +42,8 @@ export function selectionOf(
   // 値の改行で別の項目を作らせないよう、どの行も JSON で書く
   const line = (name: string, content: unknown) =>
     `${name}: ${JSON.stringify(content)}`;
-  const cut = value?.cut ?? [];
+  const cut = new Set(value?.cut);
+  if (value && value.text.length > MAX_VALUE) cut.add("value");
   const label = [
     place.connection,
     isTable
@@ -64,7 +65,7 @@ export function selectionOf(
         ? [line("key", value.key)]
         : []),
       ...(value ? [line("value", value.text.slice(0, MAX_VALUE))] : []),
-      ...(cut.length > 0 ? [`cut: ${cut.join(" ")}`] : []),
+      ...(cut.size > 0 ? [`cut: ${[...cut].join(" ")}`] : []),
       ...(sort
         ? [`${line("sort", sort.column)} ${sort.descending ? "DESC" : "ASC"}`]
         : []),

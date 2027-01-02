@@ -879,6 +879,77 @@ describe("チャットに添える場所", () => {
     await vi.waitFor(() => expect(attached()?.attributes).toEqual(A));
   });
 
+  const pressRefresh = () =>
+    document
+      .querySelector<HTMLElement>("#toolbar [aria-label='Reload']")
+      ?.click();
+
+  it("なくなったテーブルを、読み直したあとに添えない", async () => {
+    click(1, 1);
+    db.exec("DROP TABLE a");
+    pressRefresh();
+    await vi.waitFor(() => expect(attached()).toBeNull());
+  });
+
+  it("読み直して並びが外れたら、添えた並びも外す", async () => {
+    headers()[0]?.click();
+    await vi.waitFor(() => expect(attached()?.text).toBe('sort: "id" ASC'));
+    pressRefresh();
+    await vi.waitFor(() =>
+      expect(attached()).toMatchObject({ attributes: A, text: "" }),
+    );
+  });
+
+  it("ほかの画面が接続先を替えたら、読み直したあとに前の値を添えない", async () => {
+    click(1, 1);
+    const file = path.join(path.dirname(db.location() ?? ""), "moved.db");
+    new DatabaseSync(file).exec("CREATE TABLE a (id INTEGER, name TEXT)");
+    await fetch("/api/save", {
+      method: "POST",
+      body: JSON.stringify({
+        connection: { kind: "sqlite", name: "shop", writable: false, file },
+        previous: "shop",
+      }),
+    });
+    pressRefresh();
+    await vi.waitFor(() =>
+      expect(attached()).toMatchObject({ attributes: A, text: "" }),
+    );
+  });
+
+  it("並べ替えを待つ間に選び直したクエリの値を、見せ方を替えても保つ", async () => {
+    await app.open({ tab: "query" });
+    await app.query.run(SQL);
+    const release = holdSort();
+    headers()[0]?.click();
+    pickTable("b");
+    await app.open({ tab: "query" });
+    click(0, 0);
+    release();
+    await vi.waitFor(() =>
+      expect(app.query.result.selection.sort).toBeTruthy(),
+    );
+    await app.open({ tab: "structure" });
+    expect(attached()?.label).toMatch(/^shop SQL/);
+  });
+
+  it("絞り込みを打った直後にテーブルを選んだら、そちらを保つ", async () => {
+    await app.open({ tab: "query" });
+    await app.query.run(SQL);
+    app.query.result.grid.toggleFilters({});
+    const filter = document.querySelector<HTMLInputElement>(
+      "#content .grid-column input",
+    );
+    if (!filter) throw new Error("欄がない");
+    filter.value = "a2";
+    filter.dispatchEvent(new InputEvent("input"));
+    pickTable("b");
+    await vi.waitFor(() =>
+      expect(app.query.result.selection.filters).not.toHaveLength(0),
+    );
+    expect(attached()?.attributes).toMatchObject({ table: "b" });
+  });
+
   it("接続を替えたら、前の接続で選んだ値を添えない", async () => {
     click(1, 1);
     const late = app.open({

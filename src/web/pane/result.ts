@@ -18,8 +18,10 @@ export interface RowsHandlers {
   /** 利用者が、値を選ぶか、クエリを実行した。 */
   onChoose: (place: Place, selection: Selection) => void;
   /** 利用者が、並びを変え始めた。返したものを、読み終えたら呼ぶ。 */
-  onArrange: (place: Place) => (selection: Selection) => void;
+  onArrange: (place: Place) => Arranged;
 }
+
+type Arranged = (selection: Selection) => void;
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
 export class ResultPanel {
@@ -35,6 +37,8 @@ export class ResultPanel {
   readonly element: HTMLElement;
   #total: number | null = null;
   #counting = new AbortController();
+  /** 打ちかけの絞り込みを読み終えたら呼ぶ。 */
+  #onFiltered: Arranged | undefined;
   readonly #loader = new RowLoader({
     onStart: () => {
       this.#stop.hidden = false;
@@ -56,8 +60,14 @@ export class ResultPanel {
   constructor(private readonly handlers: RowsHandlers) {
     this.grid = new Grid({
       onSort: (sort) => void this.#arrange(() => this.#loader.sort(sort)),
-      onFilter: (filters) =>
-        void this.#arrange(() => this.#loader.filter(filters)),
+      onTyping: () => {
+        this.#onFiltered = this.#watch();
+      },
+      onFilter: (filters) => {
+        const onRead = this.#onFiltered;
+        this.#onFiltered = undefined;
+        void this.#arrange(() => this.#loader.filter(filters), onRead);
+      },
       onMore: () => this.#loader.next(this.grid.rows.length),
       onSelect: () => this.#value.hide(),
       onChoose: () => this.choose(),
@@ -99,11 +109,16 @@ export class ResultPanel {
     );
   }
 
-  async #arrange(read: () => Promise<boolean>): Promise<void> {
+  #watch(): Arranged | undefined {
     const { source } = this.#loader;
-    if (!source) return;
-    const onRead = this.handlers.onArrange(placeOf(source));
-    if (await read()) onRead(this.selection);
+    return source ? this.handlers.onArrange(placeOf(source)) : undefined;
+  }
+
+  async #arrange(
+    read: () => Promise<boolean>,
+    onRead = this.#watch(),
+  ): Promise<void> {
+    if (await read()) onRead?.(this.selection);
   }
 
   /** 選んだ値と並びを、チャットに添える。 */
@@ -129,6 +144,7 @@ export class ResultPanel {
   }
 
   #empty(): void {
+    this.#onFiltered = undefined;
     this.grid.setRows([]);
     this.grid.setColumns([], [], {});
   }

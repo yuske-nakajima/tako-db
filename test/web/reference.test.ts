@@ -41,10 +41,11 @@ it("値の改行で別の項目を作らせず、並びと主キーを添える"
     column: "c",
   });
   const lines = text.split("\n");
-  expect(lines).toHaveLength(4);
+  expect(lines).toHaveLength(5);
   expect(lines[0]).toBe('key: {"id":"12"}');
-  expect(lines[2]).toBe('sort: "total" DESC');
-  expect(lines[3]).toBe('filter: {"status":"open"}');
+  expect(lines[2]).toBe("cut: value");
+  expect(lines[3]).toBe('sort: "total" DESC');
+  expect(lines[4]).toBe('filter: {"status":"open"}');
   expect(text.length).toBeLessThan(2500);
 });
 
@@ -76,4 +77,13 @@ it("印を付けた文から、場所を読み戻せる", () => {
     attributes: selection.attributes,
     text: selection.text,
   });
+});
+
+it("1000 バイトのバイナリーを、末尾まで渡す", () => {
+  const text = `\\x${"ab".repeat(1000)}`;
+  const selection = selectionOf(TABLE, {
+    ...NO_SELECTION,
+    value: { row: 1, column: "c", text, key: {} },
+  });
+  expect(selection.text).toBe(`value: ${JSON.stringify(text)}`);
 });

@@ -14,6 +14,8 @@ export type { Position };
 export interface GridEvents {
   onSort: (sort: View["sort"]) => void;
   onFilter?: (filters: NonNullable<View["filters"]>) => void;
+  /** 絞り込みの欄に打った。onFilter は、打ち終わるのを待ってから呼ぶ。 */
+  onTyping?: () => void;
   /** 下の端に近づいた。 */
   onMore: () => void;
   onSelect: (position: Position | null) => void;

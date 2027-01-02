@@ -1,10 +1,13 @@
 import type { Table } from "../../messages.js";
+import type { Place } from "./reference.js";
 import { ResultPanel } from "./result.js";
 import { NO_SELECTION, type Selection } from "./selection.js";
 import { tableSource } from "./source.js";
 
-const idOf = (connection: string, { schema, name }: Table) =>
-  JSON.stringify([connection, schema, name]);
+const idOf = (
+  connection: string,
+  { schema, name }: Pick<Table, "schema" | "name">,
+) => JSON.stringify([connection, schema, name]);
 
 /** テーブルの行を示す。同じテーブルを開き直したら、読んである行を見せる。 */
 export class DataPanel extends ResultPanel {
@@ -24,8 +27,10 @@ export class DataPanel extends ResultPanel {
   }
 
   /** そのテーブルに当てている、並べ替えと絞り込み。 */
-  arrangementOf(connection: string, table: Table): Selection {
-    return this.#shown === idOf(connection, table)
+  arrangementOf(place: Place): Selection {
+    return "table" in place &&
+      this.#shown ===
+        idOf(place.connection, { schema: place.schema, name: place.table })
       ? { ...this.selection, value: null }
       : NO_SELECTION;
   }
