@@ -1,0 +1,23 @@
+body {
+  display: block;
+  height: auto;
+  padding: var(--tako-space-lg);
+  overflow: auto;
+}
+
+.sample {
+  margin: var(--tako-space-lg) 0;
+}
+
+.sample h2 {
+  margin: 0 0 var(--tako-space-sm);
+  font-size: var(--tako-font-size-md);
+}
+
+.sample .result {
+  height: 240px;
+}
+
+.sample #tables {
+  width: 200px;
+}

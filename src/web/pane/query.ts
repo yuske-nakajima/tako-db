@@ -2,7 +2,7 @@ import type { HistoryEntry } from "../../messages.js";
 import { button, element, isComposing } from "../dom.js";
 import { messages } from "../language.js";
 import { request } from "./request.js";
-import { ResultPanel } from "./result.js";
+import { ResultPanel, type RowsHandlers } from "./result.js";
 
 /** SQL の入力欄、履歴、結果。 */
 export class QueryPanel {
@@ -16,8 +16,8 @@ export class QueryPanel {
   sql: string | null = null;
   #connection: string | null = null;
 
-  constructor(onSelect: () => void) {
-    this.result = new ResultPanel(onSelect);
+  constructor(handlers: RowsHandlers) {
+    this.result = new ResultPanel(handlers);
     this.#input.rows = 5;
     this.#input.spellcheck = false;
     this.#input.placeholder = messages.sql;
@@ -73,12 +73,14 @@ export class QueryPanel {
     );
     this.sql = sql;
     this.#history.open = false;
-    return this.result.show({
+    const shown = this.result.show({
       connection: this.#connection,
       source: { sql },
       key: [],
       record,
     });
+    if (record) this.result.choose();
+    return shown;
   }
 
   readHistory(): Promise<HistoryEntry[]> {

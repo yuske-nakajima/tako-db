@@ -24,6 +24,7 @@
   min-height: 28px;
   overflow: hidden;
   border-color: transparent;
+  border-radius: 0;
   background: none;
   text-align: left;
   text-overflow: ellipsis;

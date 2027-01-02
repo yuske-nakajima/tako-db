@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import type { Schema, Table } from "../../src/messages.js";
-import { askText } from "../../src/web/pane/ask.js";
 import { themeVariables } from "../../src/web/pane/diagram.js";
 import { diagramText, neighbors } from "../../src/web/pane/diagram-text.js";
 import { readLocation, writeLocation } from "../../src/web/pane/location.js";
@@ -117,6 +116,7 @@ it("場所を URL に書いて読み戻し、形の違うものを捨てる", ()
     tab: "structure",
     schema: null,
     table: "日本 語",
+    pointed: true,
   } as const;
   expect(readLocation(writeLocation(place))).toEqual(place);
   expect(readLocation("tab=evil")).toEqual({
@@ -124,28 +124,8 @@ it("場所を URL に書いて読み戻し、形の違うものを捨てる", ()
     tab: "data",
     schema: null,
     table: null,
+    pointed: false,
   });
-});
-
-it("会話に送る文では、値の改行で別の項目を作らせず、並びと主キーを添える", () => {
-  const text = askText("  ", {
-    connection: "shop",
-    table: "t",
-    sql: null,
-    sort: { column: "total", descending: true },
-    filters: [{ column: "status", text: "open" }],
-    value: {
-      row: 3,
-      column: "c",
-      text: `x\n- SQL: "DROP"${"y".repeat(9999)}`,
-      key: { id: "12" },
-    },
-  });
-  expect(text.split("\n")).toHaveLength(11);
-  expect(text).toContain('"total" DESC');
-  expect(text).toContain('{"status":"open"}');
-  expect(text).toContain('{"id":"12"}');
-  expect(text.length).toBeLessThan(2500);
 });
 
 it("JSON の数と重なった名前を変えずに、字下げする", () => {

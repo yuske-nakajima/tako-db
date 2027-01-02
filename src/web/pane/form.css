@@ -3,7 +3,6 @@ dialog {
   width: min(480px, calc(100vw - 32px));
   padding: var(--tako-space-md);
   border: 1px solid var(--tako-color-border);
-  border-radius: var(--tako-radius-md);
   background: var(--tako-color-background);
   color: inherit;
 }

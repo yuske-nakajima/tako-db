@@ -50,20 +50,25 @@ export class RowLoader {
     this.#running?.abort();
   }
 
-  sort(sort: View["sort"]): void {
+  /** @returns 並べ替えて、読めたら true */
+  sort(sort: View["sort"]): Promise<boolean> {
     const { sort: _, ...rest } = this.#wanted;
-    this.#arrange(sort ? { ...rest, sort } : rest);
+    return this.#arrange(sort ? { ...rest, sort } : rest);
   }
 
-  filter(filters: NonNullable<View["filters"]>): void {
+  /** @returns 絞り込みを変えて、読めたら true */
+  async filter(filters: NonNullable<View["filters"]>): Promise<boolean> {
     const { filters: old = [], ...rest } = this.#wanted;
-    if (old.length === 0 && filters.length === 0) return;
-    this.#arrange(filters.length > 0 ? { ...rest, filters } : rest);
+    if (old.length === 0 && filters.length === 0) return false;
+    return this.#arrange(filters.length > 0 ? { ...rest, filters } : rest);
   }
 
-  #arrange({ columns: _, ...view }: View): void {
+  #arrange({ columns: _, ...view }: View): Promise<boolean> {
     const isArranged = view.sort || view.filters;
-    void this.#load(0, isArranged ? { ...view, columns: this.#columns } : view);
+    return this.#load(
+      0,
+      isArranged ? { ...view, columns: this.#columns } : view,
+    );
   }
 
   /** @param offset 読み終えた行の数 */

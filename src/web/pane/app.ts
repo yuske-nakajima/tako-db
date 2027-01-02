@@ -2,7 +2,6 @@ import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
 import type { Schema, Table } from "../../messages.js";
 import { element, need } from "../dom.js";
 import { messages } from "../language.js";
-import { Ask } from "./ask.js";
 import { DataPanel } from "./data.js";
 import { Diagram } from "./diagram.js";
 import { editConnection } from "./form.js";
@@ -14,28 +13,39 @@ import {
   type Tab,
   writeLocation,
 } from "./location.js";
-import { placeOf } from "./place.js";
 import { QueryPanel } from "./query.js";
 import { readSchema, reasonOf } from "./request.js";
 import { createStructure, findTable } from "./structure.js";
 import { TableList } from "./tables.js";
 import { Toolbar } from "./toolbar.js";
+import { queryPlace, tablePlace, Viewing } from "./viewing.js";
 
 /** 接続、テーブル、見せ方を選び、それぞれの部品をつなぐ。 */
 export class App {
   readonly #notice = need("notice");
   readonly #content = need("content");
-  readonly #ask = new Ask(() => placeOf(this));
+  readonly #viewing = new Viewing(this);
   readonly #list = new TableList((table) => void this.pick(table));
-  readonly data = new DataPanel(() => this.#ask.update());
-  readonly query = new QueryPanel(() => this.#ask.update());
+  readonly data: DataPanel = new DataPanel({
+    getPlace: () => tablePlace(this),
+    onChoose: (place, selection) => this.#viewing.chooseRows(place, selection),
+  });
+  readonly query: QueryPanel = new QueryPanel({
+    getPlace: () => queryPlace(this),
+    onChoose: (place, selection) => this.#viewing.chooseRows(place, selection),
+  });
   readonly #diagram = new Diagram({
     onPick: (table) => void this.pick(table),
-    onAll: () => void this.open({ table: null }),
+    onAll: () => void this.open({ table: null, pointed: false }),
   });
   readonly #toolbar = new Toolbar({
     onConnect: (name) =>
-      void this.open({ connection: name, schema: null, table: null }),
+      void this.open({
+        connection: name,
+        schema: null,
+        table: null,
+        pointed: false,
+      }),
     onTab: (tab) => void this.open({ tab }),
     onRefresh: () => void this.refresh(),
     onEdit: (isNew) => void this.#edit(isNew),
@@ -78,11 +88,14 @@ export class App {
 
   pick(table: Table): Promise<boolean> {
     const { tab } = this.location;
-    return this.open({
+    const opened = this.open({
       schema: table.schema,
       table: table.name,
       tab: tab === "query" ? "data" : tab,
+      pointed: false,
     });
+    this.#viewing.chooseTable();
+    return opened;
   }
 
   /**
@@ -95,7 +108,10 @@ export class App {
     this.#reading = new AbortController();
     const { signal } = this.#reading;
     const wanted = moveLocation(this.location, change, this.known.names);
+    const isSame = wanted.connection === this.location.connection;
     this.location = wanted;
+    // 構造を読む間に、前の接続の場所を送らせない
+    if (!isSame && !wanted.pointed) this.#viewing.clear();
     this.#notice.hidden = true;
     this.#toolbar.show(this.known.items, wanted.connection, wanted.tab);
     this.query.reset(wanted.connection);
@@ -117,6 +133,7 @@ export class App {
         this.#list.show(schema);
       }
       this.#list.select(this.table);
+      this.#viewing.follow();
       if (!replace || change.connection !== undefined)
         setTakoLocation(writeLocation(wanted), { replace });
       return await this.#show(wanted.tab, turn);
@@ -125,8 +142,6 @@ export class App {
       this.#content.replaceChildren();
       this.fail(error);
       return false;
-    } finally {
-      if (turn === this.#turn) this.#ask.update();
     }
   }
 
@@ -189,11 +204,12 @@ export class App {
     await this.known.read().catch((error) => this.fail(error));
     // 同じ名前のまま、別のデータベースに変わっていることがある
     this.query.reset(null);
+    this.#viewing.clear();
     this.#loaded = undefined;
     await this.open(
       current && name === current.name
         ? { connection: name }
-        : { connection: name, schema: null, table: null },
+        : { connection: name, schema: null, table: null, pointed: false },
     );
   }
 }

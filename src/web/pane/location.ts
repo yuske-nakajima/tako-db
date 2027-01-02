@@ -7,6 +7,8 @@ export interface Location {
   tab: Tab;
   schema: string | null;
   table: string | null;
+  /** 利用者ではなく、Claude が指した場所か。 */
+  pointed: boolean;
 }
 
 export const NOWHERE: Location = {
@@ -14,6 +16,7 @@ export const NOWHERE: Location = {
   tab: "data",
   schema: null,
   table: null,
+  pointed: false,
 };
 
 const TABS: readonly string[] = ["data", "structure", "diagram", "query"];
@@ -21,7 +24,7 @@ const TABS: readonly string[] = ["data", "structure", "diagram", "query"];
 export function writeLocation(location: Location): string {
   const query = new URLSearchParams();
   for (const [name, value] of Object.entries(location))
-    if (value !== null) query.set(name, value);
+    if (value !== null && value !== false) query.set(name, String(value));
   return query.toString();
 }
 
@@ -34,6 +37,7 @@ export function readLocation(text: string | null): Location {
     tab: TABS.includes(tab) ? (tab as Tab) : "data",
     schema: query.get("schema"),
     table: query.get("table"),
+    pointed: query.get("pointed") === "true",
   };
 }
 
@@ -44,6 +48,18 @@ export function moveLocation(
   names: string[],
 ): Location {
   const wanted = { ...current, ...change };
+  const isSame =
+    wanted.connection === current.connection &&
+    wanted.schema === current.schema &&
+    wanted.table === current.table;
+  // 利用者が開いている場所を Claude が指しても、利用者が選んだままにする
+  if (isSame && !current.pointed) wanted.pointed = false;
   if (wanted.connection && names.includes(wanted.connection)) return wanted;
-  return { ...wanted, connection: names[0] ?? null, schema: null, table: null };
+  return {
+    ...wanted,
+    connection: names[0] ?? null,
+    schema: null,
+    table: null,
+    pointed: false,
+  };
 }

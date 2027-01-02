@@ -1,10 +1,11 @@
 import type { Cell, Rows } from "../../messages.js";
 import { copyCell } from "../cell.js";
-import { button, element } from "../dom.js";
+import { button, copyText, element } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
 import { countText } from "./count-text.js";
 import { RowLoader } from "./loader.js";
+import { markOf, type Place, selectionOf } from "./reference.js";
 import { reasonOf, request } from "./request.js";
 import { readSelection, type Selection } from "./selection.js";
 import { exportCsv, type ResultSource, readFull } from "./source.js";
@@ -12,6 +13,13 @@ import { ValuePanel } from "./value.js";
 
 /** 指し示しで、読んだ行をそのまま使う時間。 */
 const FRESH_MS = 60_000;
+
+export interface RowsHandlers {
+  /** 表に示しているテーブルかクエリ。 */
+  getPlace: () => Place | null;
+  /** 利用者が、値を選ぶか、並びを変えるか、クエリを実行した。 */
+  onChoose: (place: Place | null, selection: Selection) => void;
+}
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
 export class ResultPanel {
@@ -45,15 +53,17 @@ export class ResultPanel {
     },
   });
 
-  constructor(onSelect: () => void) {
+  constructor(private readonly handlers: RowsHandlers) {
     this.grid = new Grid({
-      onSort: (sort) => this.#loader.sort(sort),
-      onFilter: (filters) => this.#loader.filter(filters),
-      onMore: () => this.#loader.next(this.grid.rows.length),
-      onSelect: () => {
-        this.#value.hide();
-        onSelect();
+      onSort: async (sort) => {
+        if (await this.#loader.sort(sort)) this.choose();
       },
+      onFilter: async (filters) => {
+        if (await this.#loader.filter(filters)) this.choose();
+      },
+      onMore: () => this.#loader.next(this.grid.rows.length),
+      onSelect: () => this.#value.hide(),
+      onChoose: () => this.choose(),
       onOpen: (position) =>
         void this.#value
           .open(this.grid.columns[position.column]?.name ?? "", () =>
@@ -73,6 +83,7 @@ export class ResultPanel {
       button(messages.copy, () => {
         if (this.grid.selected) void this.#copy(this.grid.selected);
       }),
+      button(messages.copyMark, () => void this.#copyMark()),
       button(messages.saveCsv, () => void this.#export()),
     );
     this.element = element(
@@ -91,7 +102,12 @@ export class ResultPanel {
     );
   }
 
-  /** 聞くときに添える、選んだ値と並び。 */
+  /** 選んだ値と並びを、チャットに添える。 */
+  choose(): void {
+    this.handlers.onChoose(this.handlers.getPlace(), this.selection);
+  }
+
+  /** 選んだ値と並び。 */
   get selection(): Selection {
     return readSelection(
       this.grid,
@@ -186,6 +202,13 @@ export class ResultPanel {
     } catch (error) {
       this.#status.textContent = reasonOf(error);
     }
+  }
+
+  async #copyMark(): Promise<void> {
+    const place = this.handlers.getPlace();
+    if (!place) return;
+    const isCopied = await copyText(markOf(selectionOf(place, this.selection)));
+    this.#status.textContent = isCopied ? messages.copied : messages.notCopied;
   }
 
   async #export(): Promise<void> {

@@ -2,7 +2,7 @@
 
 [English](./README.md)
 
-データベースのテーブル、つながり、クエリの結果を、会話の隣で Claude と一緒に見られます。SQLite と PostgreSQL に対応しています。[tako](https://github.com/yuske-nakajima/tako) のプラグインです。tako は、Claude のセッションを動かし、画面を足していく手元のアプリです。
+データベースのテーブル、つながり、クエリの結果を、Claude と一緒に見られます。SQLite と PostgreSQL に対応しています。[tako](https://github.com/yuske-nakajima/tako) のプラグインです。tako は、Claude のセッションを動かし、画面を足していく手元のアプリです。
 
 ## 入れ方
 
@@ -10,11 +10,11 @@
 npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-db.git
 ```
 
-ペインは Windows では開きません。
+tako 0.13.0 以上が要ります。ペインは Windows では開きません。
 
 ## データベースを足す
 
-tako のサイドバーから「Database」を開き、「+」を押して、SQLite のファイルか、PostgreSQL の接続先を入れます。
+tako の上のタブから「Database」を開き、「+」を押して、SQLite のファイルか、PostgreSQL の接続先を入れます。
 
 内容は `~/.tako/data/db/connections.json` に保存します。読めるのは、あなたのユーザーアカウントだけです。パスワードは、暗号化せずにそのまま保存します。このプラグインが Claude に渡すのは、接続に付けた名前だけです。ホスト、ユーザー、パスワード、ファイルのパスは、エラーの文にもログにも出しません。ただし PostgreSQL では、`SELECT current_user` のように、サーバーのアドレスやユーザーの名前をクエリで読めます。
 
@@ -27,7 +27,8 @@ tako のサイドバーから「Database」を開き、「+」を押して、SQL
 - ER 図: すべてのテーブルか、選んだテーブルとつながりのあるものを示します
 - クエリ: 行を読む SQL を 1 文ずつ実行し、途中で止められます。履歴には、あなたと Claude が実行したものが残り、接続を外すか、別のデータベースに変えると消えます
 - 値をダブルクリックすると、100 万文字までを読めます。「CSV を保存」は新しいタブを開き、10 万行までを保存します。続きがあれば、ファイルの名前が `result-first-100000-rows.csv` になります。約 1 億文字を超える結果は保存しません。表計算ソフトが数式として実行する文字の前には、`'` を付けます
-- 値を選び、下の欄に質問を書いて「Claude に聞く」を押すと、選んだ場所と値を会話に送ります
+- テーブルを開く、値を選ぶ、並べ替えか絞り込みをする、クエリを実行する、のどれかをすると、tako のチャットの入力欄の上に札が付き、送った文にその場所が添えられます。添えるのは、接続の名前、テーブルか SQL、選んだ値とその主キーです。Claude が指した場所は添えません
+- 「Claude に貼る」は、同じ場所を印を付けてコピーします。ターミナルなど、どの Claude に貼っても読めます
 
 | 行の表での操作 | キー |
 | --- | --- |
@@ -52,6 +53,7 @@ npx @yuske-nakajima/tako plugin link .dev-plugin
 ```
 
 `dev:plugin` は、手元のビルドを動かす写しを作ります。変更したら、もう一度実行して tako を起動し直します。
+`pnpm run dev:catalog` は、画面の部品の見本を `http://127.0.0.1:6402` で開きます。
 公開の手順は [docs/releasing.md](./docs/releasing.md) にあります。
 
 Anthropic の公式製品ではなく、Anthropic の提携製品でもありません。
