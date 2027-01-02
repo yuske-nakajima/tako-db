@@ -1,0 +1,43 @@
+dialog {
+  box-sizing: border-box;
+  width: min(480px, calc(100vw - 32px));
+  padding: var(--tako-space-md);
+  border: 1px solid var(--tako-color-border);
+  border-radius: var(--tako-radius-md);
+  background: var(--tako-color-background);
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+dialog form {
+  display: grid;
+  gap: var(--tako-space-sm);
+}
+
+dialog label:not(.check) {
+  display: grid;
+  grid-template-columns: 8em 1fr;
+  align-items: center;
+}
+
+dialog .check {
+  display: flex;
+  gap: var(--tako-space-sm);
+  align-items: center;
+}
+
+dialog .bar {
+  padding: 0;
+}
+
+dialog p {
+  margin: 0;
+}
+
+form[data-kind="sqlite"] .server,
+form[data-kind="postgresql"] .sqlite {
+  display: none;
+}

@@ -1,31 +1,36 @@
 import {
   listenTakoInit,
-  listenTakoPoint,
-  showTakoHighlight,
+  listenTakoLocation,
 } from "@yuske-nakajima/tako-plugin-kit";
+import { isJapanese } from "../language.js";
+import { App } from "./app.js";
+import { readLocation } from "./location.js";
+import { listenPoint } from "./point.js";
 
-// 指し示せる対象は section の id。変えたら skills/example/SKILL.md も合わせる
-function findTarget(target: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(
-    `section[id="${CSS.escape(target)}"]`,
-  );
-}
+/** 最初の知らせを待つ時間。この仕組みのない版の tako は答えない。 */
+const ANSWER_MS = 1000;
 
-listenTakoInit(({ sessionId }) => {
-  const output = document.querySelector("#session-id");
-  if (output) output.textContent = sessionId ?? "No session is open.";
+document.documentElement.lang = isJapanese ? "ja" : "en";
+const app = new App();
+let isStarted = false;
+let first: string | null = null;
+
+listenTakoInit(({ theme }) => {
+  document.documentElement.dataset.theme = theme;
+});
+const located = new Promise<void>((resolve) => {
+  listenTakoLocation((text) => {
+    if (isStarted) void app.open(readLocation(text), true);
+    first = text;
+    resolve();
+  });
+  setTimeout(resolve, window.parent === window ? 0 : ANSWER_MS);
 });
 
-listenTakoPoint({
-  "example.navigate": ({ target }) => {
-    const element = findTarget(target);
-    element?.scrollIntoView({ block: "center" });
-    return element !== null;
-  },
-  "example.highlight": ({ target, style, message }) => {
-    const element = findTarget(target);
-    if (!element) return false;
-    showTakoHighlight(element, { style, message });
-    return true;
-  },
-});
+const ready = located
+  .then(() => {
+    isStarted = true;
+    return app.start(readLocation(first));
+  })
+  .catch((error) => app.fail(error));
+listenPoint(app, ready);

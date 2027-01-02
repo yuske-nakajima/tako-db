@@ -1,0 +1,199 @@
+import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
+import type { Schema, Table } from "../../messages.js";
+import { element, need } from "../dom.js";
+import { messages } from "../language.js";
+import { Ask } from "./ask.js";
+import { DataPanel } from "./data.js";
+import { Diagram } from "./diagram.js";
+import { editConnection } from "./form.js";
+import { KnownConnections } from "./known.js";
+import {
+  type Location,
+  moveLocation,
+  NOWHERE,
+  type Tab,
+  writeLocation,
+} from "./location.js";
+import { placeOf } from "./place.js";
+import { QueryPanel } from "./query.js";
+import { readSchema, reasonOf } from "./request.js";
+import { createStructure, findTable } from "./structure.js";
+import { TableList } from "./tables.js";
+import { Toolbar } from "./toolbar.js";
+
+/** 接続、テーブル、見せ方を選び、それぞれの部品をつなぐ。 */
+export class App {
+  readonly #notice = need("notice");
+  readonly #content = need("content");
+  readonly #ask = new Ask(() => placeOf(this));
+  readonly #list = new TableList((table) => void this.pick(table));
+  readonly data = new DataPanel(() => this.#ask.update());
+  readonly query = new QueryPanel(() => this.#ask.update());
+  readonly #diagram = new Diagram({
+    onPick: (table) => void this.pick(table),
+    onAll: () => void this.open({ table: null }),
+  });
+  readonly #toolbar = new Toolbar({
+    onConnect: (name) =>
+      void this.open({ connection: name, schema: null, table: null }),
+    onTab: (tab) => void this.open({ tab }),
+    onRefresh: () => void this.refresh(),
+    onEdit: (isNew) => void this.#edit(isNew),
+  });
+  readonly known = new KnownConnections();
+  #schema: Schema | null = null;
+  /** 構造を読んだ接続。接続がなければ null、読み直すなら undefined。 */
+  #loaded: string | null | undefined;
+  #schemaAt = 0;
+  #turn = 0;
+  #reading = new AbortController();
+  location = NOWHERE;
+
+  get table(): Table | null {
+    const { schema, table } = this.location;
+    return table === null ? null : findTable(this.#schema, { schema, table });
+  }
+
+  fail(error: unknown): void {
+    this.#notice.textContent = reasonOf(error);
+    this.#notice.hidden = false;
+  }
+
+  async start(location: Location): Promise<void> {
+    await this.known.read();
+    await this.open(location, true);
+  }
+
+  /** 今の接続の構造を読めているか。 */
+  get isLoaded(): boolean {
+    return this.#loaded !== undefined;
+  }
+
+  /** 構造と行の読み込みを止める。 */
+  stop(): void {
+    this.#reading.abort();
+    this.data.stop();
+    this.query.result.stop();
+  }
+
+  pick(table: Table): Promise<boolean> {
+    const { tab } = this.location;
+    return this.open({
+      schema: table.schema,
+      table: table.name,
+      tab: tab === "query" ? "data" : tab,
+    });
+  }
+
+  /**
+   * 指定した場所を開く。省いた項目は、今のまま。
+   * @returns 開けたら true。待つ間に別の場所を開いたら false
+   */
+  async open(change: Partial<Location>, replace = false): Promise<boolean> {
+    const turn = ++this.#turn;
+    this.#reading.abort();
+    this.#reading = new AbortController();
+    const { signal } = this.#reading;
+    const wanted = moveLocation(this.location, change, this.known.names);
+    this.location = wanted;
+    this.#notice.hidden = true;
+    this.#toolbar.show(this.known.items, wanted.connection, wanted.tab);
+    this.query.reset(wanted.connection);
+    try {
+      if (this.#loaded !== wanted.connection) {
+        this.#schema = null;
+        this.#loaded = undefined;
+        this.data.clear();
+        this.#list.show(null);
+        this.#hint(messages.loading);
+        const startedAt = Date.now();
+        const schema = wanted.connection
+          ? await readSchema(wanted.connection, signal)
+          : null;
+        if (turn !== this.#turn) return false;
+        this.#schema = schema;
+        this.#schemaAt = startedAt;
+        this.#loaded = wanted.connection;
+        this.#list.show(schema);
+      }
+      this.#list.select(this.table);
+      if (!replace || change.connection !== undefined)
+        setTakoLocation(writeLocation(wanted), { replace });
+      return await this.#show(wanted.tab, turn);
+    } catch (error) {
+      if (turn !== this.#turn) return false;
+      this.#content.replaceChildren();
+      this.fail(error);
+      return false;
+    } finally {
+      if (turn === this.#turn) this.#ask.update();
+    }
+  }
+
+  #hint(text: string): false {
+    this.#content.replaceChildren(
+      element("p", { className: "hint empty" }, text),
+    );
+    return false;
+  }
+
+  async #show(tab: Tab, turn: number): Promise<boolean> {
+    const { table } = this;
+    const schema = this.#schema;
+    if (!schema) return this.#hint(messages.noConnections);
+    if (tab === "query") {
+      this.#content.replaceChildren(this.query.element);
+      return true;
+    }
+    if (tab === "diagram") {
+      this.#content.replaceChildren(this.#diagram.element);
+      await this.#diagram.show(schema, table);
+      return turn === this.#turn;
+    }
+    if (!table) return this.#hint(messages.pickTable);
+    if (tab === "structure") {
+      this.#content.replaceChildren(
+        createStructure(table, schema, (picked) => void this.pick(picked)),
+      );
+      return true;
+    }
+    this.#content.replaceChildren(this.data.element);
+    const { connection } = this.location;
+    const isRead =
+      connection !== null && (await this.data.open(connection, table));
+    return isRead && turn === this.#turn;
+  }
+
+  /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
+  forget(lastAt: number): void {
+    if (this.#schemaAt <= lastAt) this.#loaded = undefined;
+    this.data.forget(lastAt);
+  }
+
+  /** 構造と行を読み直す。 */
+  async refresh(): Promise<void> {
+    try {
+      await this.known.read();
+    } catch (error) {
+      this.fail(error);
+      return;
+    }
+    this.#loaded = undefined;
+    await this.open({}, true);
+  }
+
+  async #edit(isNew: boolean): Promise<void> {
+    const current = isNew ? null : this.known.find(this.location.connection);
+    const name = await editConnection(current);
+    if (name === undefined) return;
+    await this.known.read().catch((error) => this.fail(error));
+    // 同じ名前のまま、別のデータベースに変わっていることがある
+    this.query.reset(null);
+    this.#loaded = undefined;
+    await this.open(
+      current && name === current.name
+        ? { connection: name }
+        : { connection: name, schema: null, table: null },
+    );
+  }
+}

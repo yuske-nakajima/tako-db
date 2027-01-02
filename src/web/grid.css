@@ -1,0 +1,131 @@
+.grid {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--db-background);
+  font-family: var(--db-mono);
+  font-size: var(--db-small);
+  overscroll-behavior: contain;
+}
+
+:is(.grid-head, .grid-row) {
+  display: grid;
+  grid-template-columns: var(--columns);
+  width: var(--width);
+}
+
+.grid-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--db-surface);
+}
+
+.grid-body {
+  position: relative;
+  width: var(--width);
+}
+
+.grid-row {
+  position: absolute;
+  left: 0;
+  height: 28px;
+}
+
+.grid-row:hover {
+  background: var(--db-surface);
+}
+
+:is(.grid-column, .grid-cell, .grid-number) {
+  box-sizing: border-box;
+  min-width: 0;
+  border-right: 1px solid var(--db-border);
+  border-bottom: 1px solid var(--db-border);
+}
+
+:is(.grid-cell, .grid-number) {
+  padding: 0 8px;
+  overflow: hidden;
+  line-height: 27px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.grid-number {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--db-surface);
+  color: var(--db-muted);
+  text-align: right;
+}
+
+.grid-cell.number {
+  text-align: right;
+}
+
+.grid-cell[aria-selected="true"] {
+  outline: 2px solid var(--db-brand);
+  outline-offset: -2px;
+}
+
+.null {
+  color: var(--db-muted);
+}
+
+.grid-column {
+  position: relative;
+}
+
+.grid-column button {
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.grid-column button:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.grid-column input {
+  box-sizing: border-box;
+  width: calc(100% - 8px);
+  min-height: 24px;
+  margin: 0 4px 4px;
+  padding: 0 4px;
+  border: 1px solid var(--db-border);
+  border-radius: 4px;
+  background: var(--db-background);
+  color: inherit;
+  font: inherit;
+}
+
+.grid-handle {
+  position: absolute;
+  top: 0;
+  right: -4px;
+  bottom: 0;
+  z-index: 1;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* コピーのためだけに置く欄。表示しないと選べない。 */
+.copying {
+  position: fixed;
+  inset: 0 auto auto 0;
+  opacity: 0;
+}

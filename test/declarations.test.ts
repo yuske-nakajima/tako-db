@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { validateManifest } from "@yuske-nakajima/tako-plugin-kit";
 import { describe, expect, it } from "vitest";
+import { parseTarget } from "../src/target.js";
 
 const read = (file: string) =>
   readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
@@ -69,15 +70,21 @@ describe("宣言", () => {
     ]);
   });
 
-  it("スキルに書いた指し示しの対象が、ペインの画面にある", () => {
+  it("スキルに書いた指し示しの対象を、ペインが読める", () => {
     const skill = read(`skills/${plugin.name}/SKILL.md`);
-    const targets = [...skill.matchAll(/^\| `([\w-]+)` \|/gm)].map(
-      ([, target]) => target,
+    const targets = [...skill.matchAll(/^\| `(\{.+?\})` \|/gm)].map(
+      ([, target]) => target ?? "",
     );
-    const sections = [
-      ...read("src/web/pane/index.html").matchAll(/<section id="([\w-]+)"/g),
-    ].map(([, id]) => id);
-    expect(targets.length).toBeGreaterThan(0);
-    expect(targets).toEqual(sections);
+    expect(targets).toHaveLength(5);
+    for (const target of targets)
+      expect(parseTarget(target), target).toEqual(JSON.parse(target));
+    for (const wrong of [
+      "orders",
+      '{"table":"orders"}',
+      '{"connection":"shop"}',
+      '{"connection":"shop","table":"orders","sql":"SELECT 1"}',
+      '{"connection":"shop","table":"orders","row":0}',
+    ])
+      expect(parseTarget(wrong), wrong).toBeNull();
   });
 });

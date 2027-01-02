@@ -1,72 +1,61 @@
-# tako-plugin-template
+# tako-db
 
 [English](./README.md)
 
-[tako](https://github.com/yuske-nakajima/tako) のプラグインを作るためのテンプレートリポジトリです。そのまま動く小さなプラグインが入っています。
+データベースのテーブル、つながり、クエリの結果を、会話の隣で Claude と一緒に見られます。SQLite と PostgreSQL に対応しています。[tako](https://github.com/yuske-nakajima/tako) のプラグインです。tako は、Claude のセッションを動かし、画面を足していく手元のアプリです。
 
-| 内容 | 場所 |
+## 入れ方
+
+```bash
+npx @yuske-nakajima/tako plugin add https://github.com/yuske-nakajima/tako-db.git
+```
+
+ペインは Windows では開きません。
+
+## データベースを足す
+
+tako のサイドバーから「Database」を開き、「+」を押して、SQLite のファイルか、PostgreSQL の接続先を入れます。
+
+内容は `~/.tako/data/db/connections.json` に保存します。読めるのは、あなたのユーザーアカウントだけです。パスワードは、暗号化せずにそのまま保存します。このプラグインが Claude に渡すのは、接続に付けた名前だけです。ホスト、ユーザー、パスワード、ファイルのパスは、エラーの文にもログにも出しません。ただし PostgreSQL では、`SELECT current_user` のように、サーバーのアドレスやユーザーの名前をクエリで読めます。
+
+**PostgreSQL では、`SELECT` だけを許したロールを使ってください。** このプラグインは読み取り専用のトランザクションで読みますが、データベースにある関数は、ロールに許された範囲のことを実行できます。
+
+## ペイン
+
+- データ: テーブルの行を、主キーの順に並べます。列の名前を押すと並べ替え、「絞り込み」で値の一部から探せます。続きは、スクロールすると読み込みます
+- 構造: 列、キー、索引と、外部キーでつながるテーブルを示します
+- ER 図: すべてのテーブルか、選んだテーブルとつながりのあるものを示します
+- クエリ: 行を読む SQL を 1 文ずつ実行し、途中で止められます。履歴には、あなたと Claude が実行したものが残り、接続を外すか、別のデータベースに変えると消えます
+- 値をダブルクリックすると、100 万文字までを読めます。「CSV を保存」は新しいタブを開き、10 万行までを保存します。続きがあれば、ファイルの名前が `result-first-100000-rows.csv` になります。約 1 億文字を超える結果は保存しません。表計算ソフトが数式として実行する文字の前には、`'` を付けます
+- 値を選び、下の欄に質問を書いて「Claude に聞く」を押すと、選んだ場所と値を会話に送ります
+
+| 行の表での操作 | キー |
 | --- | --- |
-| ツール `show_message` と、会話の中の画面 | `src/mcp.ts`、`src/web/message/` |
-| tako のペインに出し、Claude が指し示せるページ | `src/server.ts`、`src/web/pane/` |
-| Claude に使いどころを伝えるスキル | `skills/example/` |
-| Claude Code と tako の宣言 | `.claude-plugin/`、`.tako-plugin/`、`.mcp.json` |
-| 公開してはいけない情報の検査、CI、npm への公開 | `.githooks/`、`scripts/`、`.github/workflows/` |
+| 移る | ↑ ↓ ← → PageUp PageDown |
+| 値をすべて読む | Enter |
+| 値をコピーする | ⌘ / Ctrl + C |
+| クエリを実行する | ⌘ / Ctrl + Enter（SQL の欄） |
 
-## プラグインを作り始める
+## Claude と使う
 
-[mise](https://mise.jdx.dev/) と [GitHub CLI](https://cli.github.com/) が要ります。
+「注文が多い顧客は？」「その列を見せて」と頼みます。Claude は構造を読み、クエリを実行して結果を会話の中に表で出し、ペインのテーブル、列、行を光らせます。表には、まず Claude が受け取った行が出ます。スクロールするか「続きを読む」を押すと、クエリをもう一度実行して残りを読みます。Claude が読んだ行は、会話に残ります。
 
-1. GitHub の[メールの設定](https://github.com/settings/emails)で「Keep my email addresses private」を有効にします。新しいリポジトリの最初のコミットは GitHub が作り、そこに実際のメールが入ると CI に失敗します
-
-2. このテンプレートから `tako-<name>` という名前のリポジトリを作り、clone します
-
-   ```bash
-   gh repo create tako-<name> --template yuske-nakajima/tako-plugin-template --public --clone
-   ```
-
-3. リポジトリの中で、道具と依存を入れます。Git のフックも有効になります
-
-   ```bash
-   mise install
-   pnpm install
-   ```
-
-4. 例の名前を付け替えます。名前、npm のスコープ、URL は、リモートの `origin` から決まります。README も差し替えます。メールが noreply でなければ、このリポジトリだけに GitHub の noreply のメールを設定します
-
-   ```bash
-   pnpm run init:plugin
-   ```
-
-   公開するには、npm のスコープが自分のものである必要があります。npm の名前がリポジトリの持ち主と違うときは、`pnpm run init:plugin --scope <npm の名前>` のように渡します
-
-5. 公開してはいけない語の一覧を、`~/.config/tako-dev/private-terms.txt` に 1 行 1 語で用意します。一覧がないとコミットに失敗します。この検査だけを省くには、`git config --local tako.privateTerms skip` を実行します
-
-6. 結果をコミットします。GitHub の設定と最初の公開は、[docs/releasing.md](./docs/releasing.md) のとおりに進めます
-
-宣言は、npm のパッケージを `npx` で動かします。Windows では、tako がプラグインのサーバーを `npx` で起動できないため、ペインは開きません。ツールと会話の中の画面は、サーバーを使いません。
+Claude がデータを変えられるのは、接続の設定で「Claude による変更を許す」を入れたときだけです。許可の設定にかかわらず、1 文ごとに、SQL を見て承認します。この確認には Claude Code 2.1.199 以降が要ります。**それより古い版では許可の設定に従うので、入れないでください。** ペインからはデータを変えません。
 
 ## 開発
 
 ```bash
+mise install
+pnpm install
 pnpm run dev:plugin
 npx @yuske-nakajima/tako plugin link .dev-plugin
 ```
 
-宣言は npm の公開版を動かします。`dev:plugin` は、ビルドしてから、手元のビルドを動かす宣言に書き換えた写しを `.dev-plugin/` に作ります。変更したら、もう一度実行して tako を起動し直します。
-
-| コマンド | 内容 |
-| --- | --- |
-| `pnpm run check` | 書き方と整形を調べる |
-| `pnpm run typecheck` | 型を調べる |
-| `pnpm run test` | テストを動かす |
-| `pnpm run check:plugin` | ビルドし、tako と同じように起動して、tako の約束事に沿っているかを調べる |
-| `pnpm run verify:package` | npm の配布物を別のディレクトリーに入れて、同じ検査をする |
-| `pnpm run check:public <file>` | Issue や PR に投稿する文を、投稿の前に調べる |
-
-宣言の書き方は、[プラグインの作り方](https://github.com/yuske-nakajima/tako/blob/main/docs/plugins.md) と [tako-plugin-kit の README](https://github.com/yuske-nakajima/tako/blob/main/packages/tako-plugin-kit/README.ja.md) にあります。
+`dev:plugin` は、手元のビルドを動かす写しを作ります。変更したら、もう一度実行して tako を起動し直します。
+公開の手順は [docs/releasing.md](./docs/releasing.md) にあります。
 
 Anthropic の公式製品ではなく、Anthropic の提携製品でもありません。
 
 ## ライセンス
 
-[MIT](./LICENSE)
+[MIT](./LICENSE)。ER 図は、依存として入る [Mermaid](https://mermaid.js.org/)（MIT）で描きます。
