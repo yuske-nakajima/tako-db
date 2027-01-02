@@ -35,7 +35,7 @@ export class RowLoader {
     this.plainAt = 0;
     this.view = source.key.length > 0 ? { key: source.key } : {};
     this.more = false;
-    return this.#load(0, this.view);
+    return this.#load(0, this.view, source.record);
   }
 
   clear(): void {
@@ -56,7 +56,8 @@ export class RowLoader {
   }
 
   filter(filters: NonNullable<View["filters"]>): void {
-    const { filters: _, ...rest } = this.#wanted;
+    const { filters: old = [], ...rest } = this.#wanted;
+    if (old.length === 0 && filters.length === 0) return;
     this.#arrange(filters.length > 0 ? { ...rest, filters } : rest);
   }
 
@@ -73,9 +74,10 @@ export class RowLoader {
     void this.#load(offset, this.view);
   }
 
-  async #load(offset: number, view: View): Promise<boolean> {
+  /** @param record 利用者が実行したクエリとして、履歴に残すか */
+  async #load(offset: number, view: View, record = false): Promise<boolean> {
     if (!this.source) return false;
-    const { connection, source, record } = this.source;
+    const { connection, source } = this.source;
     this.stop();
     const running = new AbortController();
     this.#running = running;
@@ -93,7 +95,7 @@ export class RowLoader {
           view,
           offset,
           limit: PAGE,
-          record: record && offset === 0 && !view.sort,
+          record,
         },
         running.signal,
       );

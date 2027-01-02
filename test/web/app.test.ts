@@ -529,6 +529,63 @@ it("手元の接続を離れたホストに変えたら、暗号化を選ぶ", a
   expect(edit("other.example", "disable")).toBe("disable");
 });
 
+it("絞り込みと並べ替えを、利用者が実行したクエリに数えない", async () => {
+  await app.open({ tab: "query" });
+  await app.query.run(SQL);
+  const filter = [
+    ...document.querySelectorAll<HTMLElement>("#content .result button"),
+  ].find(({ textContent }) => textContent === "Filter");
+  filter?.click();
+  const input = document.querySelector<HTMLInputElement>(
+    "#content .grid-column input",
+  );
+  if (!input) throw new Error("欄がない");
+  input.value = "a2";
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+  await vi.waitFor(() => expect(app.query.result.grid.rows).toHaveLength(1));
+  expect(filter?.getAttribute("aria-pressed")).toBe("true");
+  // 欄を閉じたら、絞り込みも解く
+  filter?.click();
+  await vi.waitFor(() => expect(app.query.result.grid.rows).toHaveLength(2));
+  expect(filter?.getAttribute("aria-pressed")).toBe("false");
+  const count = rowsSent().length;
+  filter?.click();
+  filter?.click();
+  expect(rowsSent()).toHaveLength(count);
+  expect(rowsSent().filter(({ body }) => body.record)).toHaveLength(1);
+});
+
+it("つながらない接続を指したら 1 度で諦め、別の場所を指したら待たせない", async () => {
+  const schemas = () =>
+    sent.filter(
+      ({ action, body }) => action === "schema" && body.connection === "other",
+    );
+  const fail = () =>
+    Promise.reject(Object.assign(new Error("down"), { code: "connect" }));
+  hold = ({ connection, sql, source }) =>
+    connection === "other" && sql === undefined && !source ? fail() : undefined;
+  expect(await highlight({ connection: "other", table: "a" })).toBe(false);
+  expect(schemas()).toHaveLength(1);
+
+  hold = ({ connection, sql }) =>
+    connection === "other" && sql === undefined
+      ? new Promise((_, reject) => {
+          const signal = schemas().at(-1)?.signal;
+          const stop = () => reject(new DOMException("", "AbortError"));
+          if (signal?.aborted) stop();
+          signal?.addEventListener("abort", stop);
+        })
+      : undefined;
+  const stuck = highlight({ connection: "other", table: "a" });
+  await vi.waitFor(() => expect(schemas()).toHaveLength(2));
+  app.stop();
+  expect(await stuck).toBe(false);
+  expect(schemas()).toHaveLength(2);
+  expect(await highlight({ connection: "shop", table: "a", row: 1 })).toBe(
+    true,
+  );
+});
+
 it("離れたホストへの新しい接続は、暗号化を選んでおく", async () => {
   HTMLDialogElement.prototype.showModal = () => {};
   const { editConnection } = await import("../../src/web/pane/form.js");

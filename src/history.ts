@@ -18,6 +18,8 @@ const MAX_SHOWN = 100;
 /** これを超えたら、新しいものだけに詰める。 */
 const MAX_BYTES = 1_000_000;
 const MAX_KEPT = 500;
+/** 詰めたあとの大きさ。上限まで残すと、書き足すたびに詰め直すことになる。 */
+const KEPT_BYTES = MAX_BYTES / 2;
 
 /** これを過ぎても外れないロックは、書いている途中で終わったプロセスが残したものとみなす。 */
 const LOCK_MS = 2000;
@@ -34,6 +36,21 @@ const take = (lock: string) =>
       throw error;
     },
   );
+
+const toLine = (entry: HistoryEntry) => `${JSON.stringify(entry)}\n`;
+
+/** 新しいものから、件数と大きさの上限まで残す。最後の 1 件は必ず残す。 */
+function keepNewest(entries: HistoryEntry[]): HistoryEntry[] {
+  let size = 0;
+  const end = entries
+    .slice(-MAX_KEPT)
+    .reverse()
+    .findIndex((entry, index) => {
+      size += Buffer.byteLength(toLine(entry));
+      return size > KEPT_BYTES && index > 0;
+    });
+  return entries.slice(end === -1 ? -MAX_KEPT : -end);
+}
 
 /** 実行したクエリの記録。サーバーと MCP の両方が、1 行ずつ書き足す。 */
 export class History {
@@ -76,12 +93,9 @@ export class History {
   async add(entry: HistoryEntry): Promise<void> {
     try {
       await this.#exclusive(async () => {
-        await appendFile(this.#file, `${JSON.stringify(entry)}\n`, {
-          mode: 0o600,
-        });
+        await appendFile(this.#file, toLine(entry), { mode: 0o600 });
         const { size } = await stat(this.#file);
-        if (size > MAX_BYTES)
-          await this.#write((await this.#read()).slice(-MAX_KEPT));
+        if (size > MAX_BYTES) await this.#write(keepNewest(await this.#read()));
       });
     } catch (error) {
       report(error);
@@ -138,11 +152,7 @@ export class History {
 
   async #write(entries: HistoryEntry[]): Promise<void> {
     const draft = `${this.#file}.${randomUUID()}`;
-    await writeFile(
-      draft,
-      entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""),
-      { mode: 0o600 },
-    );
+    await writeFile(draft, entries.map(toLine).join(""), { mode: 0o600 });
     await rename(draft, this.#file);
   }
 

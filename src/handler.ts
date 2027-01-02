@@ -35,7 +35,7 @@ function contentPolicy({ pane }: WebFiles): string {
  * tako の枠から始まった移動は、新しいタブでもダウンロードにならないので、このページから始める。
  */
 const exportPage = (ticket: string) =>
-  `<!doctype html><title>CSV</title><meta http-equiv="refresh" content="0;url=/file/${ticket}"><p>result.csv</p>`;
+  `<!doctype html><title>CSV</title><meta http-equiv="refresh" content="0;url=/file/${ticket}"><p>CSV</p>`;
 
 async function readBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
@@ -128,10 +128,10 @@ export function createHandler({
       return;
     }
     if (area === "file") {
-      const csv = await api.exportCsv(action, closed(response));
+      const { csv, name } = await api.exportCsv(action, closed(response));
       response.setHeader(
         "content-disposition",
-        'attachment; filename="result.csv"',
+        `attachment; filename="${name}"`,
       );
       send("text/csv", csv);
       return;
@@ -148,6 +148,13 @@ export function createHandler({
         return;
       }
       const [status, code, message] = toFailure(error);
+      // 新しいタブに、そのまま出る
+      if (request.url?.startsWith("/file/")) {
+        response
+          .writeHead(status, { "content-type": "text/plain; charset=utf-8" })
+          .end(message);
+        return;
+      }
       response
         .writeHead(status, {
           "content-type": "application/json; charset=utf-8",

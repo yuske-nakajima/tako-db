@@ -54,7 +54,7 @@ export class Grid {
     new ResizeObserver(() => this.#request()).observe(this.element);
   }
 
-  /** 列が替わったときに、表を作り直す。同じ列なら、幅と絞り込みの欄を保つ。 */
+  /** 列が替わったときに、表を作り直す。同じ列なら幅を保ち、打っている間は絞り込みの欄を作り直さない。 */
   setColumns(columns: ResultColumn[], sample: Cell[][], view: View): void {
     const isSame =
       columns.length === this.columns.length &&
@@ -64,7 +64,6 @@ export class Grid {
     const { activeElement } = document;
     const isInHead = this.#head.contains(activeElement);
     if (isSame && isInHead && activeElement instanceof HTMLInputElement) {
-      // 絞り込みの欄に打っている間は、欄を作り直さない
       this.#measure();
       return;
     }
@@ -94,6 +93,8 @@ export class Grid {
     this.#isFiltering = !this.#isFiltering;
     this.#drawHead(view);
     if (this.#isFiltering) this.#head.querySelector("input")?.focus();
+    // 欄がないと、絞り込んでいることに気づけない
+    else this.events.onFilter?.([]);
   }
 
   #measure(): void {

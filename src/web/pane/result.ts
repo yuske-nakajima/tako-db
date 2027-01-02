@@ -5,7 +5,7 @@ import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
 import { countText } from "./count-text.js";
 import { RowLoader } from "./loader.js";
-import { isAbort, reasonOf, request } from "./request.js";
+import { reasonOf, request } from "./request.js";
 import { readSelection, type Selection } from "./selection.js";
 import { exportCsv, type ResultSource, readFull } from "./source.js";
 import { ValuePanel } from "./value.js";
@@ -35,9 +35,7 @@ export class ResultPanel {
     onPage: (page, offset) => this.#show(page, offset),
     onFail: (error) => {
       this.#error.hidden = false;
-      this.#error.textContent = isAbort(error)
-        ? (messages.errors.cancelled ?? "")
-        : reasonOf(error);
+      this.#error.textContent = reasonOf(error);
     },
     onEnd: () => {
       this.#stop.hidden = true;
@@ -168,9 +166,11 @@ export class ResultPanel {
     const { more, view } = this.#loader;
     const { length } = this.grid.rows;
     const hasFailed = length === 0 && !this.#error.hidden;
+    const isFiltered = Boolean(view.filters?.length);
+    this.#filter.setAttribute("aria-pressed", String(isFiltered));
     this.#status.textContent = hasFailed
       ? ""
-      : countText(length, more, view.filters?.length ? null : this.#total);
+      : countText(length, more, isFiltered ? null : this.#total);
   }
 
   async #full({ row, column }: Position): Promise<Cell> {

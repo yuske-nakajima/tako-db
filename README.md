@@ -26,7 +26,7 @@ The details are kept in `~/.tako/data/db/connections.json`, which only your user
 - Structure: columns, keys, indexes, and the tables on both sides of each foreign key
 - ER diagram: every table, or only the ones connected to the table you selected
 - Query: run one statement that reads rows, and stop it while it runs. History keeps the queries that you and Claude ran, until you remove the connection or point it at another database
-- Double-click a value to read all of it, up to 1,000,000 characters. "Save CSV" opens a new tab and downloads up to 100,000 rows, or about 100 million characters. A `'` is added before text that a spreadsheet would run as a formula
+- Double-click a value to read all of it, up to 1,000,000 characters. "Save CSV" opens a new tab and downloads up to 100,000 rows. If there were more, the file is named `result-first-100000-rows.csv`. A result over about 100 million characters is not saved. A `'` is added before text that a spreadsheet would run as a formula
 - Select a value, type a question at the bottom, and press "Ask Claude" to send the place and the value to the conversation
 
 | In the rows | Keyboard |

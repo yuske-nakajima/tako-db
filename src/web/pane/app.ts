@@ -46,6 +46,7 @@ export class App {
   #loaded: string | null | undefined;
   #schemaAt = 0;
   #turn = 0;
+  #reading = new AbortController();
   location = NOWHERE;
 
   get table(): Table | null {
@@ -63,8 +64,14 @@ export class App {
     await this.open(location, true);
   }
 
-  /** 行の読み込みを止める。 */
+  /** 今の接続の構造を読めているか。 */
+  get isLoaded(): boolean {
+    return this.#loaded !== undefined;
+  }
+
+  /** 構造と行の読み込みを止める。 */
   stop(): void {
+    this.#reading.abort();
     this.data.stop();
     this.query.result.stop();
   }
@@ -84,6 +91,9 @@ export class App {
    */
   async open(change: Partial<Location>, replace = false): Promise<boolean> {
     const turn = ++this.#turn;
+    this.#reading.abort();
+    this.#reading = new AbortController();
+    const { signal } = this.#reading;
     const wanted = moveLocation(this.location, change, this.known.names);
     this.location = wanted;
     this.#notice.hidden = true;
@@ -98,7 +108,7 @@ export class App {
         this.#hint(messages.loading);
         const startedAt = Date.now();
         const schema = wanted.connection
-          ? await readSchema(wanted.connection)
+          ? await readSchema(wanted.connection, signal)
           : null;
         if (turn !== this.#turn) return false;
         this.#schema = schema;

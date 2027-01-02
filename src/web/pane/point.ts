@@ -28,7 +28,7 @@ function findCell(
 
 /**
  * テーブルを開き、光らせる要素を返す。スキーマを省いたら、ないものと public の順に探す。
- * @returns 見つからなければ null。行を読めないか、待つ間に利用者が別の場所を開いたら false
+ * @returns 見つからなければ null。構造か行を読めないか、待つ間に利用者が別の場所を開いたら false
  */
 async function openTable(
   app: App,
@@ -45,8 +45,9 @@ async function openTable(
         : need("content").querySelector<HTMLElement>(
             `[data-column="${CSS.escape(column ?? "")}"]`,
           );
-    if (app.location.connection !== connection) return null;
-    if (app.table) return false;
+    // つながらない接続を読み直しても、待つだけになる
+    if (app.location.connection !== connection || !app.isLoaded || app.table)
+      return false;
   }
   return null;
 }

@@ -18,12 +18,13 @@ export async function request<T>(
   return value as T;
 }
 
-export const isAbort = (error: unknown) =>
+const isAbort = (error: unknown) =>
   (error as Error | null)?.name === "AbortError";
 
 /** データベースが返した理由は、そのまま見せる。 */
 export function reasonOf(error: unknown): string {
   const { code = "", message } = error as { code?: string; message: string };
+  if (isAbort(error)) return messages.errors.cancelled ?? "";
   if (code === "query" || code === "connect") return message;
   return messages.errors[code] ?? messages.failed;
 }

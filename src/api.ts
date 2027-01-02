@@ -122,20 +122,28 @@ export class Api {
       : read();
   }
 
-  /** 先に受けた依頼の結果を CSV にする。依頼は 1 度だけ使える。 */
-  async exportCsv(ticket: string, signal: AbortSignal): Promise<string> {
+  /**
+   * 先に受けた依頼の結果を CSV にする。依頼は 1 度だけ使える。
+   * 上限で切ったことは、ファイルの名前で伝える。
+   */
+  async exportCsv(
+    ticket: string,
+    signal: AbortSignal,
+  ): Promise<{ csv: string; name: string }> {
     const wanted = this.#tickets.get(ticket);
     this.#tickets.delete(ticket);
     if (!wanted) throw new RequestError(404, "not-found", "見つかりません");
     const driver = connect(await this.#find(wanted.connection));
-    return toCsv(
-      await driver.read(wanted.source, wanted.view, {
-        offset: 0,
-        limit: MAX_EXPORTED,
-        maxLength: Number.MAX_SAFE_INTEGER,
-        signal,
-        timeout: EXPORT_MS,
-      }),
-    );
+    const rows = await driver.read(wanted.source, wanted.view, {
+      offset: 0,
+      limit: MAX_EXPORTED,
+      maxLength: Number.MAX_SAFE_INTEGER,
+      signal,
+      timeout: EXPORT_MS,
+    });
+    return {
+      csv: toCsv(rows),
+      name: rows.more ? `result-first-${MAX_EXPORTED}-rows.csv` : "result.csv",
+    };
   }
 }

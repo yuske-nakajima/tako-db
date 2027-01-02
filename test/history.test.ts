@@ -73,9 +73,50 @@ it("CSV では、長い値を切らない", async () => {
     { connection: "shop", source: { table: "t", schema: null }, view: {} },
     signal,
   )) as { ticket: string };
-  expect((await api.exportCsv(ticket, signal)).length).toBeGreaterThan(
-    1_500_000,
-  );
+  const { csv, name } = await api.exportCsv(ticket, signal);
+  expect(csv.length).toBeGreaterThan(1_500_000);
+  expect(name).toBe("result.csv");
+});
+
+it("途中までの CSV は、ファイルの名前でわかる", async () => {
+  const { ticket } = (await api.handle(
+    "export",
+    {
+      connection: "shop",
+      source: {
+        sql: "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100001) SELECT i FROM n",
+      },
+      view: {},
+    },
+    signal,
+  )) as { ticket: string };
+  const { csv, name } = await api.exportCsv(ticket, signal);
+  expect(csv.trimEnd().split("\r\n")).toHaveLength(100_001);
+  expect(name).toBe("result-first-100000-rows.csv");
+});
+
+it("長い SQL が続いても、記録を大きくしすぎない", async () => {
+  const log = path.join(directory, "history.jsonl");
+  for (let index = 0; index < 25; index++)
+    await history.add({
+      connection: "shop",
+      sql: `${index} ${"あ".repeat(30_000)}`,
+      at: index,
+      by: "claude",
+      error: null,
+    });
+  expect(statSync(log).size).toBeLessThan(1_100_000);
+  const kept = await sqls("shop");
+  expect(kept[0]).toMatch(/^24 /);
+  expect(kept.length).toBeGreaterThan(3);
+  await history.add({
+    connection: "shop",
+    sql: "x".repeat(1_500_000),
+    at: 99,
+    by: "claude",
+    error: null,
+  });
+  expect(await sqls("shop")).toHaveLength(1);
 });
 
 it("名前の長い列がある結果も、絞り込める", async () => {

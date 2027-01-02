@@ -155,6 +155,21 @@ describe("読み取り", () => {
     expect((await fetch(`${origin}/export/%22%3E`)).status).toBe(404);
   });
 
+  it("CSV にできなければ、理由を読める形で示す", async () => {
+    const { ticket } = await (
+      await post("export", {
+        connection: "shop",
+        source: { sql: "SELECT * FROM missing" },
+        view: {},
+      })
+    ).json();
+    const response = await fetch(`${origin}/file/${ticket}`);
+    expect(response.status).toBe(422);
+    expect(response.headers.get("content-type")).toContain("text/plain");
+    expect(response.headers.get("content-disposition")).toBeNull();
+    expect(await response.text()).toBe("no such table: missing");
+  });
+
   it("画面が待つのをやめたら、クエリを止める", async () => {
     const abort = new AbortController();
     const running = post(
