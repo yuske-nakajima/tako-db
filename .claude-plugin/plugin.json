@@ -1,6 +1,6 @@
 {
   "name": "db",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Browse and query SQLite and PostgreSQL databases in tako, and point at tables and rows together with Claude.",
   "author": {
     "name": "yuske-nakajima"

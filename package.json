@@ -1,6 +1,6 @@
 {
   "name": "@yuske-nakajima/tako-db",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A database viewer for tako: browse SQLite and PostgreSQL, run queries, and point at them with Claude.",
   "type": "module",
   "license": "MIT",
