@@ -5,7 +5,7 @@ import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
 import { countText } from "./count-text.js";
 import { RowLoader } from "./loader.js";
-import { markOf, type Place, selectionOf } from "./reference.js";
+import { markOf, type Place, placeOf, selectionOf } from "./reference.js";
 import { reasonOf, request } from "./request.js";
 import { readSelection, type Selection } from "./selection.js";
 import { exportCsv, type ResultSource, readFull } from "./source.js";
@@ -15,12 +15,10 @@ import { ValuePanel } from "./value.js";
 const FRESH_MS = 60_000;
 
 export interface RowsHandlers {
-  /** 表に示しているテーブルかクエリ。 */
-  getPlace: () => Place | null;
   /** 利用者が、値を選ぶか、クエリを実行した。 */
-  onChoose: (place: Place | null, selection: Selection) => void;
+  onChoose: (place: Place, selection: Selection) => void;
   /** 利用者が、並びを変え始めた。返したものを、読み終えたら呼ぶ。 */
-  onArrange: (place: Place | null) => (selection: Selection) => void;
+  onArrange: (place: Place) => (selection: Selection) => void;
 }
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
@@ -102,13 +100,16 @@ export class ResultPanel {
   }
 
   async #arrange(read: () => Promise<boolean>): Promise<void> {
-    const onRead = this.handlers.onArrange(this.handlers.getPlace());
+    const { source } = this.#loader;
+    if (!source) return;
+    const onRead = this.handlers.onArrange(placeOf(source));
     if (await read()) onRead(this.selection);
   }
 
   /** 選んだ値と並びを、チャットに添える。 */
   choose(): void {
-    this.handlers.onChoose(this.handlers.getPlace(), this.selection);
+    const { source } = this.#loader;
+    if (source) this.handlers.onChoose(placeOf(source), this.selection);
   }
 
   /** 選んだ値と並び。 */
@@ -209,9 +210,11 @@ export class ResultPanel {
   }
 
   async #copyMark(): Promise<void> {
-    const place = this.handlers.getPlace();
-    if (!place) return;
-    const isCopied = await copyText(markOf(selectionOf(place, this.selection)));
+    const { source } = this.#loader;
+    if (!source) return;
+    const isCopied = await copyText(
+      markOf(selectionOf(placeOf(source), this.selection)),
+    );
     this.#status.textContent = isCopied ? messages.copied : messages.notCopied;
   }
 

@@ -5,7 +5,7 @@ import { messages } from "../language.js";
 import { DataPanel } from "./data.js";
 import { Diagram } from "./diagram.js";
 import { editConnection } from "./form.js";
-import { KnownConnections } from "./known.js";
+import { isSameDatabase, KnownConnections } from "./known.js";
 import {
   type Location,
   moveLocation,
@@ -14,11 +14,12 @@ import {
   writeLocation,
 } from "./location.js";
 import { QueryPanel } from "./query.js";
+import type { Place } from "./reference.js";
 import { readSchema, reasonOf } from "./request.js";
 import { createStructure, findTable } from "./structure.js";
 import { TableList } from "./tables.js";
 import { Toolbar } from "./toolbar.js";
-import { queryPlace, tablePlace, Viewing } from "./viewing.js";
+import { Viewing } from "./viewing.js";
 
 /** 接続、テーブル、見せ方を選び、それぞれの部品をつなぐ。 */
 export class App {
@@ -26,17 +27,14 @@ export class App {
   readonly #content = need("content");
   readonly #viewing = new Viewing(this);
   readonly #list = new TableList((table) => void this.pick(table));
-  readonly data: DataPanel = new DataPanel({
-    getPlace: () => tablePlace(this),
-    ...this.#viewing.handlers,
-  });
-  readonly query: QueryPanel = new QueryPanel({
-    getPlace: () => queryPlace(this),
-    ...this.#viewing.handlers,
-  });
+  readonly data: DataPanel = new DataPanel(this.#viewing.handlers);
+  readonly query: QueryPanel = new QueryPanel(this.#viewing.handlers);
   readonly #diagram = new Diagram({
     onPick: (table) => void this.pick(table),
-    onAll: () => void this.open({ table: null, pointed: false }),
+    onAll: () => {
+      void this.open({ table: null, pointed: false });
+      this.#viewing.chooseTable();
+    },
   });
   readonly #toolbar = new Toolbar({
     onConnect: (name) =>
@@ -135,7 +133,7 @@ export class App {
       this.#list.select(this.table);
       this.#viewing.follow();
       if (!replace || change.connection !== undefined)
-        setTakoLocation(writeLocation(wanted), { replace });
+        setTakoLocation(writeLocation(this.location), { replace });
       return await this.#show(wanted.tab, turn);
     } catch (error) {
       if (turn !== this.#turn) return false;
@@ -179,6 +177,20 @@ export class App {
     return isRead && turn === this.#turn;
   }
 
+  /** Claude が開いたテーブルでも、利用者が中を選んだら、利用者が開いた場所にする。 */
+  adopt(place: Place): void {
+    const { connection, schema, table, pointed } = this.location;
+    if (!pointed || !("table" in place)) return;
+    if (
+      place.connection !== connection ||
+      place.schema !== schema ||
+      place.table !== table
+    )
+      return;
+    this.location = { ...this.location, pointed: false };
+    setTakoLocation(writeLocation(this.location), { replace: true });
+  }
+
   /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
   forget(lastAt: number): void {
     if (this.#schemaAt <= lastAt) this.#loaded = undefined;
@@ -202,9 +214,9 @@ export class App {
     const name = await editConnection(current);
     if (name === undefined) return;
     await this.known.read().catch((error) => this.fail(error));
+    if (!isSameDatabase(current, this.known.find(name))) this.#viewing.clear();
     // 同じ名前のまま、別のデータベースに変わっていることがある
     this.query.reset(null);
-    this.#viewing.clear();
     this.#loaded = undefined;
     await this.open(
       current && name === current.name

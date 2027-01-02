@@ -4,6 +4,7 @@ import {
   type TakoSelection,
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { Selection } from "./selection.js";
+import type { ResultSource } from "./source.js";
 
 const PLUGIN = "db";
 /** 添える値の長さ。続きは、Claude がツールで読む。 */
@@ -14,6 +15,13 @@ export type Place = { connection: string } & (
   | { schema: string | null; table: string }
   | { sql: string }
 );
+
+/** 表に示しているものの場所。 */
+export function placeOf({ connection, source }: ResultSource): Place {
+  return "sql" in source
+    ? { connection, sql: source.sql }
+    : { connection, schema: source.schema, table: source.table };
+}
 
 /** 選んだ場所を、Claude がツールで読み直せる形にする。接続は、名前だけを渡す。 */
 export function selectionOf(
@@ -34,6 +42,7 @@ export function selectionOf(
   // 値の改行で別の項目を作らせないよう、どの行も JSON で書く
   const line = (name: string, content: unknown) =>
     `${name}: ${JSON.stringify(content)}`;
+  const cut = value?.cut ?? [];
   const label = [
     place.connection,
     isTable
@@ -55,6 +64,7 @@ export function selectionOf(
         ? [line("key", value.key)]
         : []),
       ...(value ? [line("value", value.text.slice(0, MAX_VALUE))] : []),
+      ...(cut.length > 0 ? [`cut: ${cut.join(" ")}`] : []),
       ...(sort
         ? [`${line("sort", sort.column)} ${sort.descending ? "DESC" : "ASC"}`]
         : []),

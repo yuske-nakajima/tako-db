@@ -777,6 +777,108 @@ describe("チャットに添える場所", () => {
     expect(app.location).toMatchObject({ schema: "public", pointed: true });
   });
 
+  it("表が示しているテーブルの名前で、絞り込みを添える", async () => {
+    app.data.grid.toggleFilters({});
+    const filter = document.querySelectorAll<HTMLInputElement>(
+      "#content .grid-column input",
+    )[1];
+    if (!filter) throw new Error("欄がない");
+    filter.value = "a2";
+    filter.dispatchEvent(new InputEvent("input"));
+    await highlight({ connection: "shop", table: "b", column: "name" });
+    await vi.waitFor(() =>
+      expect(app.data.selection.filters).not.toHaveLength(0),
+    );
+    expect(attached()?.attributes).toEqual(A);
+  });
+
+  it("Claude が開いたテーブルで値を選んだら、利用者が開いた場所として覚える", async () => {
+    await highlight({ connection: "shop", table: "b", row: 1 });
+    click(0, 1);
+    const { location } = app;
+    expect(location).toMatchObject({ table: "b", pointed: false });
+    pickTable("a");
+    await app.open(location, true);
+    expect(attached()?.attributes).toEqual({ connection: "shop", table: "b" });
+  });
+
+  it("並べ替えを待つ間に Claude が移しても、利用者が戻った場所を添える", async () => {
+    const release = holdSort();
+    headers()[0]?.click();
+    await highlight({ connection: "shop", table: "b", column: "name" });
+    release();
+    await isSorted();
+    await app.open({ table: "b", pointed: false });
+    expect(attached()?.attributes).toMatchObject({ table: "b" });
+  });
+
+  it("並べ替えを待つ間に選ぶのをやめたら、添えない", async () => {
+    await app.open({ table: null });
+    await highlight({ connection: "shop", table: "a" });
+    const release = holdSort();
+    headers()[0]?.click();
+    // jsdom は図の部品を読み込まないので、描き終わりを待たない
+    void app.open({ tab: "diagram" });
+    [...document.querySelectorAll<HTMLElement>("#content .bar button")]
+      .find(({ textContent }) => textContent === "Show all tables")
+      ?.click();
+    release();
+    await isSorted();
+    expect(attached()).toBeNull();
+  });
+
+  it("途中で切った値と主キーに、切ったことを示す", async () => {
+    db.exec("CREATE TABLE long (code TEXT PRIMARY KEY, note TEXT)");
+    db.prepare("INSERT INTO long VALUES (?, ?)").run(
+      "k".repeat(1200),
+      "n".repeat(1500),
+    );
+    await app.refresh();
+    pickTable("long");
+    await vi.waitFor(() => expect(cell(0, 1)).toBeTruthy());
+    click(0, 1);
+    const lines = attached()?.text.split("\n") ?? [];
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^key: /);
+    expect(lines[1]).toMatch(/^value: "n{1000}"$/);
+    expect(lines[2]).toBe("cut: key value");
+  });
+
+  it("書き込みの許可だけを変えたら、添えたものを保つ", async () => {
+    HTMLDialogElement.prototype.showModal = () => {};
+    await app.open({ tab: "query" });
+    await app.query.run(SQL);
+    const count = reports.length;
+    const save = async (change: (form: HTMLFormElement) => void) => {
+      document
+        .querySelector<HTMLElement>(
+          "#toolbar [aria-label='Edit this connection']",
+        )
+        ?.click();
+      const form = document.querySelector<HTMLFormElement>("dialog form");
+      if (!form) throw new Error("欄がない");
+      change(form);
+      form.requestSubmit();
+      await vi.waitFor(() =>
+        expect(document.querySelector("dialog")).toBeNull(),
+      );
+      await vi.waitFor(() => expect(app.isLoaded).toBe(true));
+    };
+    await save((form) =>
+      form.querySelector<HTMLInputElement>("[type=checkbox]")?.click(),
+    );
+    await vi.waitFor(() => expect(app.known.find("shop")?.writable).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(reports).toHaveLength(count);
+    const other = path.join(path.dirname(db.location() ?? ""), "other.db");
+    new DatabaseSync(other).exec("CREATE TABLE a (id INTEGER)");
+    await save((form) => {
+      const file = form.querySelector<HTMLInputElement>("[name=file]");
+      if (file) file.value = other;
+    });
+    await vi.waitFor(() => expect(attached()?.attributes).toEqual(A));
+  });
+
   it("接続を替えたら、前の接続で選んだ値を添えない", async () => {
     click(1, 1);
     const late = app.open({

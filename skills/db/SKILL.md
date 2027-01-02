@@ -54,7 +54,7 @@ filter: {"status":"open"}
 
 - `connection` is always there. A table has `table`, and `schema` on PostgreSQL. The result of a query has a `sql` line in the body instead, which is cut when it is too long
 - `row` and `column` are there when the user selected a value. `row` counts from 1 in the order of `sort`, among the rows whose column contains the `filter` text
-- In the body, `key` is the row's primary key, and `value` is the first 2,000 characters
+- In the body, `key` is the row's primary key, and `value` is the selected text. Long ones are shortened to about 1,000 characters, and then a line such as `cut: key value` names which of them are not complete: read the full value with `query`, and do not match a cut key with `=`
 - `overflow` names the values that are too long for an attribute, such as `overflow="column"`. Only then, the body starts with one line for each of them, such as `column: "…"`
 
 Read that place with the tools before you answer, and find the row by `key` rather than `row`. To point at it again, pass `connection`, `schema`, and `table` to the target under the same names. If there is a `sort` or `filter`, do not reuse `row`: run a `query` with a `WHERE` on `key` and point at its `sql`.

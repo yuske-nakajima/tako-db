@@ -13,13 +13,15 @@ import type { Selection } from "./selection.js";
 export class Viewing {
   #reported = "null";
   #place: Place | null = null;
+  /** 利用者が選ぶか、選ぶのをやめるたびに増やす。 */
+  #turn = 0;
   /** 添える内容を選んだときに開いていたテーブル。 */
   #opened = "";
 
   readonly handlers = {
-    onChoose: (place: Place | null, selection: Selection) =>
-      this.chooseRows(place, selection),
-    onArrange: (place: Place | null) => this.arrange(place),
+    onChoose: (place: Place, selection: Selection) =>
+      this.#attach(place, selection, this.#location),
+    onArrange: (place: Place) => this.#arrange(place),
   };
 
   constructor(private readonly app: App) {}
@@ -40,7 +42,11 @@ export class Viewing {
     const { data, location, table } = this.app;
     const place = tablePlace(this.app);
     if (place && location.connection && table)
-      this.#attach(place, data.arrangementOf(location.connection, table));
+      this.#attach(
+        place,
+        data.arrangementOf(location.connection, table),
+        this.#location,
+      );
     else {
       this.clear();
       // ないテーブルを開いているなら、できたあとの follow で添える
@@ -48,33 +54,36 @@ export class Viewing {
     }
   }
 
-  /** 利用者が、値を選ぶか、クエリを実行した。 */
-  chooseRows(place: Place | null, selection: Selection): void {
-    if (place) this.#attach(place, selection);
-  }
-
   /**
    * 利用者が、並びを変え始めた。
    * @returns 読み終えたら呼ぶ。待つ間に利用者が別の場所を選んでいれば、何もしない
    */
-  arrange(place: Place | null): (selection: Selection) => void {
-    const before = this.#place;
+  #arrange(place: Place): (selection: Selection) => void {
+    const turn = this.#turn;
+    const location = this.#location;
     return (selection) => {
-      if (this.#place === before || isSamePlace(this.#place, place))
-        this.chooseRows(place, selection);
+      if (this.#turn === turn || isSamePlace(this.#place, place))
+        this.#attach(place, selection, location);
     };
   }
 
   /** 接続か、その中身が替わった。開いているテーブルがあれば、次の follow で添え直す。 */
   clear(): void {
+    this.#turn += 1;
     this.#place = null;
     this.#opened = "";
     this.#report(null);
   }
 
-  #attach(place: Place, selection: Selection): void {
+  /** @param location 選んだときに開いていた場所 */
+  #attach(place: Place, selection: Selection, location: string): void {
+    this.#turn += 1;
     this.#place = place;
-    this.#opened = this.#location;
+    this.#opened =
+      "table" in place
+        ? JSON.stringify([place.connection, place.schema, place.table])
+        : location;
+    this.app.adopt(place);
     this.#report(selectionOf(place, selection));
   }
 
@@ -89,16 +98,9 @@ export class Viewing {
 const isSamePlace = (one: Place | null, other: Place | null) =>
   JSON.stringify(one) === JSON.stringify(other);
 
-export function tablePlace({ location, table }: App): Place | null {
+function tablePlace({ location, table }: App): Place | null {
   const { connection } = location;
   return connection && table
     ? { connection, schema: table.schema, table: table.name }
-    : null;
-}
-
-export function queryPlace({ location, query }: App): Place | null {
-  const { connection } = location;
-  return connection && query.sql !== null
-    ? { connection, sql: query.sql }
     : null;
 }
