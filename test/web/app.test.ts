@@ -101,12 +101,16 @@ afterEach(() => {
 });
 
 const highlight = (target: object) =>
-  point(app, {
-    kind: "highlight",
-    target: JSON.stringify(target),
-    style: "pulse",
-    message: null,
-  });
+  point(
+    app,
+    {
+      kind: "highlight",
+      target: JSON.stringify(target),
+      style: "pulse",
+      message: null,
+    },
+    () => false,
+  );
 const cell = (row: number, column: number) =>
   document.querySelector(`#content #cell-${row}-${column}`)?.textContent;
 
@@ -420,6 +424,109 @@ it("接続をすべて外したら、テーブルの一覧を消し、足し方�
   expect(document.querySelector("#content")?.textContent).toMatch(
     /SQLite .*PostgreSQL/,
   );
+});
+
+it("読む間に利用者が移ったら、指したことにしない", async () => {
+  await byClaude(SQL);
+  let release = () => {};
+  hold = ({ source }) =>
+    JSON.stringify(source) === JSON.stringify({ sql: SQL }) ||
+    (source as { table?: string } | undefined)?.table === "b"
+      ? new Promise<void>((resolve) => {
+          release = resolve;
+        })
+      : undefined;
+  for (const [target, tab] of [
+    [{ connection: "shop", table: "b", row: 1 }, "query"],
+    [{ connection: "shop", sql: SQL, row: 1 }, "structure"],
+  ] as const) {
+    const before = rowsSent().length;
+    const pointed = highlight(target);
+    await vi.waitFor(() => expect(rowsSent()).toHaveLength(before + 1));
+    await app.open({ tab });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    expect(await pointed).toBe(false);
+    expect(app.location.tab).toBe(tab);
+  }
+});
+
+it("ほかの画面が足した接続も指せる。知らない接続では移らない", async () => {
+  await app.open({ connection: "other", schema: null, table: "b" });
+  expect(await highlight({ connection: "missing", sql: SQL })).toBe(false);
+  expect(app.location).toMatchObject({ connection: "other", table: "b" });
+  const file = db.location();
+  await fetch("/api/save", {
+    method: "POST",
+    body: JSON.stringify({
+      connection: { kind: "sqlite", name: "added", writable: false, file },
+      previous: null,
+    }),
+  });
+  await byClaude(SQL, "added");
+  expect(await highlight({ connection: "added", sql: SQL, row: 1 })).toBe(true);
+  expect(app.location.connection).toBe("added");
+});
+
+it("次のクエリを実行するとき、前のクエリをもう 1 度動かさない", async () => {
+  const many =
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) SELECT i FROM n";
+  await app.open({ tab: "query" });
+  await app.query.run(many);
+  expect(app.query.result.grid.rows.length).toBeGreaterThanOrEqual(200);
+  const offsets = () =>
+    rowsSent()
+      .filter(({ body }) => JSON.stringify(body.source).includes("RECURSIVE"))
+      .filter(({ body }) => body.offset === 0);
+  expect(offsets()).toHaveLength(1);
+  await app.query.run(SQL);
+  expect(offsets()).toHaveLength(1);
+});
+
+it("PRAGMA の結果では、並べ替えと絞り込みをさせない", async () => {
+  const filter = () =>
+    [...document.querySelectorAll<HTMLElement>("#content .result button")].find(
+      ({ textContent }) => textContent === "Filter",
+    );
+  await app.open({ tab: "query" });
+  await app.query.run("PRAGMA table_info(a)");
+  expect(headers()).toHaveLength(6);
+  const areDisabled = () =>
+    [...headers()].map((item) => (item as HTMLButtonElement).disabled);
+  expect(new Set(areDisabled())).toEqual(new Set([true]));
+  expect(filter()?.hidden).toBe(true);
+  await app.query.run(SQL);
+  expect(areDisabled()).toEqual([false]);
+  expect(filter()?.hidden).toBe(false);
+});
+
+it("手元の接続を離れたホストに変えたら、暗号化を選ぶ", async () => {
+  HTMLDialogElement.prototype.showModal = () => {};
+  const { editConnection } = await import("../../src/web/pane/form.js");
+  const edit = (host: string, ssl: "disable" | "require") => {
+    void editConnection({
+      kind: "postgresql",
+      name: "team",
+      writable: false,
+      host,
+      port: 5432,
+      database: "d",
+      user: "u",
+      ssl,
+      hasPassword: true,
+    });
+    const field = (name: string) =>
+      document.querySelector<HTMLInputElement>(`dialog [name=${name}]`);
+    const input = field("host");
+    if (input) input.value = "db.example";
+    input?.dispatchEvent(new Event("input"));
+    const value = field("ssl")?.value;
+    document.querySelector("dialog")?.remove();
+    return value;
+  };
+  expect(edit("localhost", "disable")).toBe("require");
+  // 利用者が選んだ設定は、変えない
+  expect(edit("other.example", "disable")).toBe("disable");
 });
 
 it("離れたホストへの新しい接続は、暗号化を選んでおく", async () => {

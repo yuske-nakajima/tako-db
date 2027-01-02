@@ -6,6 +6,7 @@ import {
 import { parseTarget, type Target } from "../../target.js";
 import { need } from "../dom.js";
 import type { App } from "./app.js";
+import { PointQueue } from "./point-queue.js";
 import { request } from "./request.js";
 import type { ResultPanel } from "./result.js";
 
@@ -53,6 +54,8 @@ async function openTable(
 /** 対象を開き、光らせる要素を返す。行の番号は、並べ替えのない今のデータで数える。 */
 async function open(app: App, target: Target): Promise<HTMLElement | null> {
   const { connection } = target;
+  // 知らない接続のまま開くと、初めの接続に移ってしまう
+  if (!(await app.known.has(connection))) return null;
   const sql = "sql" in target ? target.sql : null;
   const { hasRun, lastAt } = await request<{ hasRun: boolean; lastAt: number }>(
     "point",
@@ -66,6 +69,10 @@ async function open(app: App, target: Target): Promise<HTMLElement | null> {
     const { query } = app;
     const isShown = query.sql === sql && query.result.isFresh(lastAt);
     if (!isShown && !(await query.run(sql, false))) return null;
+    // 読む間に、利用者が別の場所を開いている
+    const { location } = app;
+    if (location.tab !== "query" || location.connection !== connection)
+      return null;
     return findCell(query.result, target);
   }
   if (!("table" in target)) return null;
@@ -82,10 +89,11 @@ let clear: (() => void) | undefined;
 export async function point(
   app: App,
   { target: text, kind, style, message }: TakoPointRequest,
+  isLate: () => boolean,
 ): Promise<boolean> {
   const target = parseTarget(text);
   const found = target && (await open(app, target));
-  if (!found) return false;
+  if (!found || (kind === "highlight" && isLate())) return false;
   clear?.();
   clear = undefined;
   if (kind === "highlight")
@@ -94,13 +102,13 @@ export async function point(
   return true;
 }
 
-/** Claude の指し示しを受ける。前の依頼が終わってから、次に取りかかる。 */
+/** Claude の指し示しを受ける。 */
 export function listenPoint(app: App, ready: Promise<unknown>): void {
-  let last: Promise<unknown> = ready;
-  const run = (request: TakoPointRequest): Promise<boolean> => {
-    const next = last.then(() => point(app, request));
-    last = next.catch((error) => app.fail(error));
-    return next;
-  };
+  const queue = new PointQueue(ready, {
+    run: (request, isLate) => point(app, request, isLate),
+    stop: () => app.stop(),
+    fail: (error) => app.fail(error),
+  });
+  const run = (request: TakoPointRequest) => queue.add(request);
   listenTakoPoint({ "db.navigate": run, "db.highlight": run });
 }

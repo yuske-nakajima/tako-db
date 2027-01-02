@@ -9,6 +9,13 @@ export interface Location {
   table: string | null;
 }
 
+export const NOWHERE: Location = {
+  connection: null,
+  tab: "data",
+  schema: null,
+  table: null,
+};
+
 const TABS: readonly string[] = ["data", "structure", "diagram", "query"];
 
 export function writeLocation(location: Location): string {

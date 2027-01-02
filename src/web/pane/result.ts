@@ -3,6 +3,7 @@ import { copyCell } from "../cell.js";
 import { button, element } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
+import { countText } from "./count-text.js";
 import { RowLoader } from "./loader.js";
 import { isAbort, reasonOf, request } from "./request.js";
 import { readSelection, type Selection } from "./selection.js";
@@ -127,6 +128,8 @@ export class ResultPanel {
     this.#counting.abort();
     this.#total = null;
     this.element.hidden = false;
+    // 前の表が残っていると、行を空にしたときに続きを読み始める
+    this.#loader.clear();
     this.#empty();
     const isRead = await this.#loader.start(source);
     if (isRead) void this.#count(source);
@@ -162,16 +165,12 @@ export class ResultPanel {
   }
 
   #showStatus(): void {
+    const { more, view } = this.#loader;
     const { length } = this.grid.rows;
-    const isWhole = !this.#loader.view.filters?.length;
-    this.#status.textContent =
-      length === 0
-        ? this.#error.hidden
-          ? messages.noRows
-          : ""
-        : this.#loader.more && this.#total !== null && isWhole
-          ? messages.rowsOf(length, this.#total)
-          : messages.rows(length, this.#loader.more);
+    const hasFailed = length === 0 && !this.#error.hidden;
+    this.#status.textContent = hasFailed
+      ? ""
+      : countText(length, more, view.filters?.length ? null : this.#total);
   }
 
   async #full({ row, column }: Position): Promise<Cell> {

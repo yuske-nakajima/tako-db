@@ -155,3 +155,13 @@ it("パスワードのない接続で、環境変数のパスワードを送ら�
     fake.close();
   }
 });
+
+it("PostgreSQL: 文字にできない長さの値は、プロセスを落とさずに断る", async () => {
+  for (const run of [
+    (sql: string) => createPostgres(server.admin).read({ sql }, {}, PAGE),
+    (sql: string) => createPostgres(server.admin).write(sql),
+  ])
+    await expect(
+      run("SELECT convert_to(repeat('x', 270000000), 'UTF8')"),
+    ).rejects.toMatchObject({ code: "too-large" });
+}, 60_000);

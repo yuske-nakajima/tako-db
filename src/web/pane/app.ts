@@ -1,20 +1,22 @@
 import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
-import type { ConnectionInfo, Schema, Table } from "../../messages.js";
+import type { Schema, Table } from "../../messages.js";
 import { element, need } from "../dom.js";
 import { messages } from "../language.js";
 import { Ask } from "./ask.js";
 import { DataPanel } from "./data.js";
 import { Diagram } from "./diagram.js";
 import { editConnection } from "./form.js";
+import { KnownConnections } from "./known.js";
 import {
   type Location,
   moveLocation,
+  NOWHERE,
   type Tab,
   writeLocation,
 } from "./location.js";
 import { placeOf } from "./place.js";
 import { QueryPanel } from "./query.js";
-import { readSchema, reasonOf, request } from "./request.js";
+import { readSchema, reasonOf } from "./request.js";
 import { createStructure, findTable } from "./structure.js";
 import { TableList } from "./tables.js";
 import { Toolbar } from "./toolbar.js";
@@ -38,18 +40,13 @@ export class App {
     onRefresh: () => void this.refresh(),
     onEdit: (isNew) => void this.#edit(isNew),
   });
-  #connections: ConnectionInfo[] = [];
+  readonly known = new KnownConnections();
   #schema: Schema | null = null;
   /** 構造を読んだ接続。接続がなければ null、読み直すなら undefined。 */
   #loaded: string | null | undefined;
   #schemaAt = 0;
   #turn = 0;
-  location: Location = {
-    connection: null,
-    tab: "data",
-    schema: null,
-    table: null,
-  };
+  location = NOWHERE;
 
   get table(): Table | null {
     const { schema, table } = this.location;
@@ -62,12 +59,14 @@ export class App {
   }
 
   async start(location: Location): Promise<void> {
-    await this.#readConnections();
+    await this.known.read();
     await this.open(location, true);
   }
 
-  async #readConnections(): Promise<void> {
-    this.#connections = await request<ConnectionInfo[]>("connections");
+  /** 行の読み込みを止める。 */
+  stop(): void {
+    this.data.stop();
+    this.query.result.stop();
   }
 
   pick(table: Table): Promise<boolean> {
@@ -85,14 +84,10 @@ export class App {
    */
   async open(change: Partial<Location>, replace = false): Promise<boolean> {
     const turn = ++this.#turn;
-    const wanted = moveLocation(
-      this.location,
-      change,
-      this.#connections.map(({ name }) => name),
-    );
+    const wanted = moveLocation(this.location, change, this.known.names);
     this.location = wanted;
     this.#notice.hidden = true;
-    this.#toolbar.show(this.#connections, wanted.connection, wanted.tab);
+    this.#toolbar.show(this.known.items, wanted.connection, wanted.tab);
     this.query.reset(wanted.connection);
     try {
       if (this.#loaded !== wanted.connection) {
@@ -154,7 +149,9 @@ export class App {
     }
     this.#content.replaceChildren(this.data.element);
     const { connection } = this.location;
-    return connection !== null && this.data.open(connection, table);
+    const isRead =
+      connection !== null && (await this.data.open(connection, table));
+    return isRead && turn === this.#turn;
   }
 
   /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
@@ -166,7 +163,7 @@ export class App {
   /** 構造と行を読み直す。 */
   async refresh(): Promise<void> {
     try {
-      await this.#readConnections();
+      await this.known.read();
     } catch (error) {
       this.fail(error);
       return;
@@ -176,13 +173,10 @@ export class App {
   }
 
   async #edit(isNew: boolean): Promise<void> {
-    const current =
-      this.#connections.find(
-        ({ name }) => !isNew && name === this.location.connection,
-      ) ?? null;
+    const current = isNew ? null : this.known.find(this.location.connection);
     const name = await editConnection(current);
     if (name === undefined) return;
-    await this.#readConnections().catch((error) => this.fail(error));
+    await this.known.read().catch((error) => this.fail(error));
     // 同じ名前のまま、別のデータベースに変わっていることがある
     this.query.reset(null);
     this.#loaded = undefined;

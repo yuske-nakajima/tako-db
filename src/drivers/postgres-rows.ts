@@ -7,8 +7,8 @@ import { cut, MAX_RESULT, sizeOfRow } from "./result-size.js";
 const BOOLEAN = 16;
 const BYTEA = 17;
 
-/** 最初に受け取る行の数。 */
-const FIRST_ROWS = 8;
+/** 最初に受け取る行の数。長さがわからないうちは、少しだけ受け取る。 */
+const FIRST_ROWS = 1;
 /** 1 度に受け取る文字数の目安。 */
 const BATCH_LENGTH = 16_000_000;
 

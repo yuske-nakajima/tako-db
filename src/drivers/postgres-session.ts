@@ -1,3 +1,4 @@
+import type { Duplex } from "node:stream";
 import { Client, type QueryArrayConfig, type QueryArrayResult } from "pg";
 import type { PostgresConnection } from "../connections.js";
 import {
@@ -7,6 +8,7 @@ import {
   stopped,
 } from "./driver.js";
 import { connectError, queryError } from "./postgres-errors.js";
+import { limitSize } from "./postgres-size.js";
 
 const CONNECT_MS = 10_000;
 /** 止める要求を送ってから、接続ごと切るまでの時間。 */
@@ -32,6 +34,15 @@ function createClient(connection: PostgresConnection): Client {
     // 値は、PostgreSQL が示す文字のまま受け取る
     types: { getTypeParser: () => (value: string) => value },
   });
+  // pg が受け取った値を文字列にする前に見る
+  const wire = client.connection as unknown as {
+    attachListeners: (stream: Duplex) => void;
+  };
+  const attach = wire.attachListeners.bind(wire);
+  wire.attachListeners = (stream) => {
+    limitSize(stream);
+    attach(stream);
+  };
   // 切れた接続は、実行中のクエリの失敗として届く。ここで受けないとプロセスが落ちる
   client.on("error", () => {});
   return client;

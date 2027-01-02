@@ -37,7 +37,7 @@ When you talk about a table, a column, or a row, call `mcp__tako__point` with th
 
 - `schema` names a PostgreSQL schema. Without it, `public` is used
 - `row` counts from 1, within the first 200 rows. A table's rows are in the order of its primary key. To point at a row further down, use `sql` with a `WHERE`
-- `sql` must be exactly the same as one you already ran with `query`
+- `sql` must be exactly the same as one you already ran with `query`. Pointing at it runs the query again in the pane, so if a slow one is not found, point once more
 
 ## Places the user selected
 
