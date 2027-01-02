@@ -692,6 +692,91 @@ describe("チャットに添える場所", () => {
     await vi.waitFor(() => expect(attached()?.text).toBe('sort: "id" ASC'));
   });
 
+  /** 並べ替えの返事を待たせる。 */
+  const holdSort = () => {
+    let release = () => {};
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    hold = ({ view }) =>
+      (view as { sort?: object } | undefined)?.sort ? blocked : undefined;
+    return () => release();
+  };
+  const isSorted = () =>
+    vi.waitFor(() => expect(app.data.selection.sort).toBeTruthy());
+
+  it("並べ替えを待つ間に別のテーブルを選んだら、そちらを保つ", async () => {
+    const release = holdSort();
+    headers()[0]?.click();
+    await app.open({ tab: "structure" });
+    pickTable("b");
+    release();
+    await isSorted();
+    expect(attached()).toMatchObject({ attributes: { table: "b" }, text: "" });
+  });
+
+  it("並べ替えを待つ間に Claude が別のテーブルを指しても、並べ替えた表を添える", async () => {
+    const release = holdSort();
+    headers()[0]?.click();
+    await highlight({ connection: "shop", table: "b", column: "name" });
+    release();
+    await isSorted();
+    expect(attached()).toMatchObject({
+      attributes: A,
+      text: 'sort: "id" ASC',
+    });
+  });
+
+  it("並べ替えを待つ間にクエリを実行したら、クエリを保つ", async () => {
+    const release = holdSort();
+    headers()[0]?.click();
+    await app.open({ tab: "query" });
+    await app.query.run(SQL);
+    release();
+    await isSorted();
+    expect(attached()?.label).toBe("shop SQL");
+  });
+
+  it("並べ替えたテーブルを選び直しても、並びを添える", async () => {
+    headers()[0]?.click();
+    await isSorted();
+    click(0, 0);
+    pickTable("a");
+    expect(attached()).toMatchObject({ attributes: A, text: 'sort: "id" ASC' });
+  });
+
+  it("あとからできたテーブルも、読み直したら添える", async () => {
+    await app.open({ table: "fresh" });
+    expect(attached()).toBeNull();
+    db.exec("CREATE TABLE fresh (id INTEGER PRIMARY KEY)");
+    await app.refresh();
+    expect(attached()?.attributes).toMatchObject({ table: "fresh" });
+  });
+
+  it("スキーマを省いて指されても、利用者が開いたテーブルとして覚える", async () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (address: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      if (body.source?.schema) body.source.schema = null;
+      const response = await real(address, {
+        ...init,
+        body: JSON.stringify(body),
+      });
+      if (address !== "/api/schema") return response;
+      const schema = await response.json();
+      for (const table of schema.tables) table.schema = "public";
+      return new Response(JSON.stringify(schema), { status: 200 });
+    });
+    await app.refresh();
+    await app.open({ schema: "public", table: "a", pointed: false });
+    expect(await highlight({ connection: "shop", table: "a", row: 1 })).toBe(
+      true,
+    );
+    expect(app.location).toMatchObject({ schema: "public", pointed: false });
+    await highlight({ connection: "shop", table: "b", row: 1 });
+    expect(app.location).toMatchObject({ schema: "public", pointed: true });
+  });
+
   it("接続を替えたら、前の接続で選んだ値を添えない", async () => {
     click(1, 1);
     const late = app.open({

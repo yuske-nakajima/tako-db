@@ -17,8 +17,10 @@ const FRESH_MS = 60_000;
 export interface RowsHandlers {
   /** 表に示しているテーブルかクエリ。 */
   getPlace: () => Place | null;
-  /** 利用者が、値を選ぶか、並びを変えるか、クエリを実行した。 */
+  /** 利用者が、値を選ぶか、クエリを実行した。 */
   onChoose: (place: Place | null, selection: Selection) => void;
+  /** 利用者が、並びを変え始めた。返したものを、読み終えたら呼ぶ。 */
+  onArrange: (place: Place | null) => (selection: Selection) => void;
 }
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
@@ -55,12 +57,9 @@ export class ResultPanel {
 
   constructor(private readonly handlers: RowsHandlers) {
     this.grid = new Grid({
-      onSort: async (sort) => {
-        if (await this.#loader.sort(sort)) this.choose();
-      },
-      onFilter: async (filters) => {
-        if (await this.#loader.filter(filters)) this.choose();
-      },
+      onSort: (sort) => void this.#arrange(() => this.#loader.sort(sort)),
+      onFilter: (filters) =>
+        void this.#arrange(() => this.#loader.filter(filters)),
       onMore: () => this.#loader.next(this.grid.rows.length),
       onSelect: () => this.#value.hide(),
       onChoose: () => this.choose(),
@@ -100,6 +99,11 @@ export class ResultPanel {
       this.grid.element,
       this.#value.element,
     );
+  }
+
+  async #arrange(read: () => Promise<boolean>): Promise<void> {
+    const onRead = this.handlers.onArrange(this.handlers.getPlace());
+    if (await read()) onRead(this.selection);
   }
 
   /** 選んだ値と並びを、チャットに添える。 */

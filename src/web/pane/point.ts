@@ -37,13 +37,19 @@ async function openTable(
   const { connection, schema, table, column, row } = target;
   // 列だけなら、型やキーの見える構造を開く
   const tab = row === undefined && column !== undefined ? "structure" : "data";
+  const before = app.location;
   for (const place of schema === undefined ? [null, "public"] : [schema]) {
     const change = {
       connection,
       schema: place,
       table,
       tab,
-      pointed: true,
+      // 利用者が開いている場所を指しても、利用者が選んだままにする
+      pointed:
+        before.pointed ||
+        before.connection !== connection ||
+        before.schema !== place ||
+        before.table !== table,
     } as const;
     if (await app.open(change, true))
       return tab === "data"

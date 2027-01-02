@@ -28,11 +28,11 @@ export class App {
   readonly #list = new TableList((table) => void this.pick(table));
   readonly data: DataPanel = new DataPanel({
     getPlace: () => tablePlace(this),
-    onChoose: (place, selection) => this.#viewing.chooseRows(place, selection),
+    ...this.#viewing.handlers,
   });
   readonly query: QueryPanel = new QueryPanel({
     getPlace: () => queryPlace(this),
-    onChoose: (place, selection) => this.#viewing.chooseRows(place, selection),
+    ...this.#viewing.handlers,
   });
   readonly #diagram = new Diagram({
     onPick: (table) => void this.pick(table),

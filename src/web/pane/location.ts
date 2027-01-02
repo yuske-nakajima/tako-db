@@ -48,12 +48,6 @@ export function moveLocation(
   names: string[],
 ): Location {
   const wanted = { ...current, ...change };
-  const isSame =
-    wanted.connection === current.connection &&
-    wanted.schema === current.schema &&
-    wanted.table === current.table;
-  // 利用者が開いている場所を Claude が指しても、利用者が選んだままにする
-  if (isSame && !current.pointed) wanted.pointed = false;
   if (wanted.connection && names.includes(wanted.connection)) return wanted;
   return {
     ...wanted,

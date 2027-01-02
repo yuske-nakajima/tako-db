@@ -4,7 +4,7 @@ import {
 } from "@yuske-nakajima/tako-plugin-kit";
 import type { App } from "./app.js";
 import { type Place, selectionOf } from "./reference.js";
-import { NO_SELECTION, type Selection } from "./selection.js";
+import type { Selection } from "./selection.js";
 
 /**
  * 利用者が選んだ場所を、tako のチャットに知らせる。Claude が指した場所は、選んだことにしない。
@@ -12,8 +12,15 @@ import { NO_SELECTION, type Selection } from "./selection.js";
  */
 export class Viewing {
   #reported = "null";
+  #place: Place | null = null;
   /** 添える内容を選んだときに開いていたテーブル。 */
   #opened = "";
+
+  readonly handlers = {
+    onChoose: (place: Place | null, selection: Selection) =>
+      this.chooseRows(place, selection),
+    onArrange: (place: Place | null) => this.arrange(place),
+  };
 
   constructor(private readonly app: App) {}
 
@@ -30,29 +37,57 @@ export class Viewing {
 
   /** 利用者が、テーブルを選んだ。 */
   chooseTable(): void {
+    const { data, location, table } = this.app;
     const place = tablePlace(this.app);
-    this.#attach(place && selectionOf(place, NO_SELECTION));
+    if (place && location.connection && table)
+      this.#attach(place, data.arrangementOf(location.connection, table));
+    else {
+      this.clear();
+      // ないテーブルを開いているなら、できたあとの follow で添える
+      if (location.table === null) this.#opened = this.#location;
+    }
   }
 
-  /** 利用者が、値を選ぶか、並びを変えるか、クエリを実行した。 */
+  /** 利用者が、値を選ぶか、クエリを実行した。 */
   chooseRows(place: Place | null, selection: Selection): void {
-    if (place) this.#attach(selectionOf(place, selection));
+    if (place) this.#attach(place, selection);
+  }
+
+  /**
+   * 利用者が、並びを変え始めた。
+   * @returns 読み終えたら呼ぶ。待つ間に利用者が別の場所を選んでいれば、何もしない
+   */
+  arrange(place: Place | null): (selection: Selection) => void {
+    const before = this.#place;
+    return (selection) => {
+      if (this.#place === before || isSamePlace(this.#place, place))
+        this.chooseRows(place, selection);
+    };
   }
 
   /** 接続か、その中身が替わった。開いているテーブルがあれば、次の follow で添え直す。 */
   clear(): void {
-    this.#attach(null);
+    this.#place = null;
     this.#opened = "";
+    this.#report(null);
   }
 
-  #attach(selection: TakoSelection | null): void {
+  #attach(place: Place, selection: Selection): void {
+    this.#place = place;
     this.#opened = this.#location;
+    this.#report(selectionOf(place, selection));
+  }
+
+  #report(selection: TakoSelection | null): void {
     const reported = JSON.stringify(selection);
     if (reported === this.#reported) return;
     this.#reported = reported;
     reportTakoViewing({ cwd: null, selection });
   }
 }
+
+const isSamePlace = (one: Place | null, other: Place | null) =>
+  JSON.stringify(one) === JSON.stringify(other);
 
 export function tablePlace({ location, table }: App): Place | null {
   const { connection } = location;
