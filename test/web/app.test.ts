@@ -429,22 +429,24 @@ it("接続をすべて外したら、テーブルの一覧を消し、足し方�
 it("読む間に利用者が移ったら、指したことにしない", async () => {
   await byClaude(SQL);
   let release = () => {};
+  let blocked = Promise.resolve();
   hold = ({ source }) =>
     JSON.stringify(source) === JSON.stringify({ sql: SQL }) ||
     (source as { table?: string } | undefined)?.table === "b"
-      ? new Promise<void>((resolve) => {
-          release = resolve;
-        })
+      ? blocked
       : undefined;
   for (const [target, tab] of [
     [{ connection: "shop", table: "b", row: 1 }, "query"],
     [{ connection: "shop", sql: SQL, row: 1 }, "structure"],
   ] as const) {
+    // 返事が届く前に解いても、待ち続けないようにする
+    blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const before = rowsSent().length;
     const pointed = highlight(target);
     await vi.waitFor(() => expect(rowsSent()).toHaveLength(before + 1));
     await app.open({ tab });
-    await new Promise((resolve) => setTimeout(resolve, 50));
     release();
     expect(await pointed).toBe(false);
     expect(app.location.tab).toBe(tab);
