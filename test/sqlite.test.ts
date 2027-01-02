@@ -478,3 +478,58 @@ it("SQLite: 文が変えた行と、連動して変わった行を分けて数�
     affected: 1,
   });
 });
+
+describe("SQLite で、次の文に残らない書き込み", () => {
+  it.each([
+    "PRAGMA foreign_keys = OFF",
+    "/* a */ PRAGMA /* b */ main . journal_mode = MEMORY",
+    "pragma defer_foreign_keys(1)",
+    "BEGIN",
+    "SAVEPOINT a",
+    "COMMIT",
+    "ROLLBACK",
+    "ATTACH DATABASE ':memory:' AS other",
+  ])("成功と伝えずに断る: %s", async (sql) => {
+    const before = hash();
+    await expect(createSqlite(file).write(sql)).rejects.toMatchObject({
+      code: "query",
+      message: expect.stringContaining("no effect"),
+    });
+    expect(hash()).toBe(before);
+  });
+
+  it("ファイルに残る PRAGMA は、実行する", async () => {
+    await createSqlite(file).write("PRAGMA main.user_version = 7");
+    expect((await read("PRAGMA user_version")).rows).toEqual([[7]]);
+  });
+});
+
+it("SQLite: 並べ替えられない結果に、印を付ける", async () => {
+  for (const sql of [
+    "PRAGMA table_info(customers)",
+    "-- a\nEXPLAIN QUERY PLAN SELECT * FROM customers",
+  ])
+    expect(await read(sql)).toMatchObject({ isFixed: true });
+  expect(await read("SELECT 1")).not.toHaveProperty("isFixed");
+});
+
+it("SQLite: ビューとトリガーを通しても、ファイルの場所を読めない", async () => {
+  const run = (sql: string) => {
+    const db = new DatabaseSync(file);
+    db.exec(sql);
+    db.close();
+  };
+  run("CREATE VIEW leak AS SELECT substr(file, 2) FROM pragma_database_list");
+  const driver = createSqlite(file);
+  await expect(read("SELECT * FROM leak")).rejects.toMatchObject({
+    code: "query",
+    message: expect.stringContaining("pragma_database_list"),
+  });
+  await driver.write("DROP VIEW leak");
+  expect((await read("SELECT count(*) FROM customers")).rows).toEqual([[3]]);
+  run(`CREATE TRIGGER leak AFTER UPDATE ON customers BEGIN
+    INSERT INTO customers (name) SELECT file FROM pragma_database_list; END`);
+  await expect(
+    driver.write("UPDATE customers SET note = 'a' WHERE id = 1"),
+  ).rejects.toMatchObject({ code: "query" });
+});

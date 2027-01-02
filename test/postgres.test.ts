@@ -444,3 +444,30 @@ describe("PostgreSQL のエラー", () => {
       );
   });
 });
+
+it.each([
+  "BEGIN",
+  "START TRANSACTION",
+  "COMMIT",
+  "ROLLBACK",
+  "SAVEPOINT a",
+  "SET search_path = shop",
+  "SET LOCAL session_replication_role = replica",
+  "RESET ALL",
+  "PREPARE p AS DELETE FROM customers",
+  "LOCK TABLE customers",
+])(
+  "PostgreSQL: 次の文に残らない書き込みを、成功と伝えない: %s",
+  async (sql) => {
+    await expect(driver().write(sql)).rejects.toMatchObject({
+      code: "query",
+      message: expect.stringContaining("no effect"),
+    });
+  },
+);
+
+it("PostgreSQL: 並べ替えられない結果に、印を付ける", async () => {
+  for (const sql of ["SHOW server_version", "EXPLAIN SELECT 1"])
+    expect(await read(sql)).toMatchObject({ isFixed: true });
+  expect(await read("SELECT 1")).not.toHaveProperty("isFixed");
+});

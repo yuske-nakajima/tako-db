@@ -2,6 +2,7 @@ import type { ConnectionInfo } from "../../messages.js";
 import { button, element } from "../dom.js";
 import { messages } from "../language.js";
 import { reasonOf, request } from "./request.js";
+import { usualSsl } from "./ssl.js";
 
 type Values = Record<string, string>;
 
@@ -46,10 +47,6 @@ function toConnection(values: Values, writable: boolean): object {
   };
 }
 
-/** 通信がこのマシンの外に出ないホスト。 */
-const isLocal = (host: string) =>
-  /^(?:localhost|127\.[\d.]+|::1|\/.*|)$/i.test(host.trim());
-
 /**
  * 接続を足すか編集する。
  * @returns 保存した接続の名前。外したら null、やめたら undefined
@@ -75,13 +72,12 @@ export function editConnection(
       ],
       old?.ssl ?? "disable",
     );
-    // 離れたホストには、そのままの文字でパスワードと行を送らない
-    let isChosen = old !== null;
+    let isChosen = old !== null && old.ssl !== usualSsl(old.host);
     ssl.addEventListener("change", () => {
       isChosen = true;
     });
     host.addEventListener("input", () => {
-      if (!isChosen) ssl.value = isLocal(host.value) ? "disable" : "require";
+      if (!isChosen) ssl.value = usualSsl(host.value);
     });
     const password = text("", "password");
     password.autocomplete = "new-password";

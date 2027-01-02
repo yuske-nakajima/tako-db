@@ -12,6 +12,10 @@ export class Refused extends Error {
   }
 }
 
+/** ほかの文の中に書けず、包んで並べ替えられない文か。 */
+export const isFixed = (sql: string) =>
+  /^(?:pragma|explain)\b/i.test(trimStart(sql, "sqlite"));
+
 /** EXPLAIN を付けても、実行の手順の中にファイルの場所が出る。 */
 function isPragma(sql: string): boolean {
   const text = trimStart(sql, "sqlite");
@@ -36,6 +40,18 @@ export function prepare(
     (/database_list/i.test(sql) && isPragma(sql))
   )
     throw new Error("database_list is not available here.");
+  // ビューとトリガーは、自分の SQL にない文を動かす。取り除く文だけは通す
+  if (
+    !/^drop\b/i.test(trimStart(sql, "sqlite")) &&
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE sql LIKE '%pragma\\_database\\_list%' ESCAPE '\\'",
+      )
+      .get()
+  )
+    throw new Error(
+      "This database has a view or trigger that uses pragma_database_list, which is not available here. Drop it first.",
+    );
   const isBlank = (text: string) =>
     text.replace(/--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[\s;]/g, "") === "";
   if (isBlank(sql)) throw new Refused("statements");

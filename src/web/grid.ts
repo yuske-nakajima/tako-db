@@ -30,6 +30,8 @@ export class Grid {
   columns: ResultColumn[] = [];
   rows: Cell[][] = [];
   selected: Position | null = null;
+  /** 並べ替えと絞り込みをさせない。setColumns の前に決める。 */
+  isFixed = false;
   #widths: number[] = [];
   #isFiltering = false;
   #frame = 0;
@@ -66,18 +68,15 @@ export class Grid {
       this.#measure();
       return;
     }
-    const buttons: (Element | null)[] = [
-      ...this.#head.querySelectorAll("button"),
-    ];
-    const focused = isInHead ? buttons.indexOf(activeElement) : -1;
+    const buttons = [...this.#head.querySelectorAll<Element>("button")];
+    const focused = activeElement ? buttons.indexOf(activeElement) : -1;
     this.#drawHead(view);
     this.#head.querySelectorAll("button")[focused]?.focus();
   }
 
   #drawHead(view: View): void {
     const head = createHead(this.columns, view, this.#isFiltering, {
-      onSort: this.events.onSort,
-      onFilter: this.events.onFilter,
+      ...(this.isFixed ? {} : this.events),
       onResize: (index, change) => {
         this.#widths[index] = Math.max(
           MIN_WIDTH,

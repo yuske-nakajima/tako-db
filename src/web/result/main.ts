@@ -55,6 +55,7 @@ async function read(
 function show(page: Rows, offset: number): void {
   more = page.more;
   next.hidden = !(isBrief && more);
+  grid.isFixed = page.isFixed === true;
   if (offset === 0)
     grid.setColumns(page.columns, page.rows, sort ? { sort } : {});
   grid.setRows(

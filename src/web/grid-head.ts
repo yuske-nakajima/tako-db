@@ -6,7 +6,8 @@ import { messages } from "./language.js";
 const TYPING_MS = 350;
 
 interface HeadEvents {
-  onSort: (sort: View["sort"]) => void;
+  /** 省くと、並べ替えられない。 */
+  onSort?: ((sort: View["sort"]) => void) | undefined;
   onFilter?: ((filters: NonNullable<View["filters"]>) => void) | undefined;
   onResize: (index: number, change: number) => void;
 }
@@ -82,10 +83,14 @@ export function createHead(
   columns.forEach(({ name, type }, index) => {
     const isSorted = view.sort?.column === index;
     const order = isSorted ? (view.sort?.descending ? " ↓" : " ↑") : "";
+    const label = button(`${name}${order}`, () =>
+      onSort?.(nextSort(view.sort, index)),
+    );
+    label.disabled = !onSort;
     const cell = element(
       "div",
       { className: "grid-column", title: `${name} ${type}`.trim() },
-      button(`${name}${order}`, () => onSort(nextSort(view.sort, index))),
+      label,
       isFiltering && onFilter ? (inputs[index] ?? null) : null,
       createHandle((change) => onResize(index, change)),
     );

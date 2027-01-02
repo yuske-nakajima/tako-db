@@ -19,6 +19,9 @@ export class ResultPanel {
   readonly #error = element("p", { className: "error", hidden: true });
   readonly #value = new ValuePanel(() => this.grid.element.focus());
   readonly #stop = button(messages.stop, () => this.stop());
+  readonly #filter = button(messages.filter, () =>
+    this.grid.toggleFilters(this.#loader.view),
+  );
   readonly #tools: HTMLElement;
   readonly element: HTMLElement;
   #total: number | null = null;
@@ -67,7 +70,7 @@ export class ResultPanel {
     this.#tools = element(
       "span",
       { className: "group", hidden: true },
-      button(messages.filter, () => this.grid.toggleFilters(this.#loader.view)),
+      this.#filter,
       button(messages.copy, () => {
         if (this.grid.selected) void this.#copy(this.grid.selected);
       }),
@@ -147,7 +150,8 @@ export class ResultPanel {
     }
   }
 
-  #show({ columns, rows }: Rows, offset: number): void {
+  #show({ columns, rows, isFixed = false }: Rows, offset: number): void {
+    this.grid.isFixed = this.#filter.hidden = isFixed;
     this.#error.hidden = true;
     this.#tools.hidden = false;
     if (offset === 0) this.grid.setColumns(columns, rows, this.#loader.view);

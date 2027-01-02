@@ -7,9 +7,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { Worker } from "node:worker_threads";
 import type { Cell, Rows, Schema, Written } from "../messages.js";
+import { isPassing, NO_EFFECT } from "./lasting.ts";
 import { MAX_RESULT, sizeOfRow } from "./result-size.ts";
 import { trimStart } from "./sql-tokens.ts";
-import { prepare, Refused, toCell } from "./sqlite-prepare.ts";
+import { isFixed, prepare, Refused, toCell } from "./sqlite-prepare.ts";
 import { readSchema } from "./sqlite-schema.ts";
 import type { Statement } from "./statement.ts";
 
@@ -73,6 +74,7 @@ function read(
     columns: columns.map(({ name, type }) => ({ name, type: type ?? "" })),
     rows,
     more,
+    ...(isFixed(sql) ? { isFixed: true } : {}),
   };
 }
 
@@ -84,6 +86,7 @@ const askToCommit = () =>
   });
 
 async function write(db: DatabaseSync, sql: string): Promise<Written> {
+  if (isPassing(sql)) throw new Error(NO_EFFECT);
   const count = (name: "changes" | "total_changes") =>
     Number(db.prepare(`SELECT ${name}() AS count`).get()?.count);
   db.exec("BEGIN IMMEDIATE");

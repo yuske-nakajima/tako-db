@@ -19,6 +19,8 @@ Read the schema before you write SQL. SQLite and PostgreSQL differ in syntax: ch
 
 `write` runs one statement that changes data or the schema. The user approves every call. Before you call it, say what will change and how many rows, counted with `query`. If `writable` is false, tell the user that they can allow writing in the connection's settings. Never look for another way to write.
 
+Every call commits by itself, so you cannot try a change and roll it back, and settings such as `PRAGMA foreign_keys` or `SET` do not reach the next call.
+
 `affected` is null when the database does not report a count, so read the data before you say what changed or run the statement again. `related` counts other rows that triggers and foreign keys changed (SQLite only).
 
 ## Point

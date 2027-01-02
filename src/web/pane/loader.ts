@@ -81,6 +81,9 @@ export class RowLoader {
     this.#running = running;
     this.#wanted = view;
     const startedAt = Date.now();
+    const { plainAt } = this;
+    // 読み終えると行が入れ替わるので、今の行を指し示しに使わせない
+    if (offset === 0) this.plainAt = 0;
     this.events.onStart();
     try {
       const page = await readRows(
@@ -106,6 +109,7 @@ export class RowLoader {
     } catch (error) {
       if (this.#running !== running) return false;
       this.#wanted = this.view;
+      this.plainAt = plainAt;
       this.#failedAt = Date.now();
       this.events.onFail(error);
       return false;

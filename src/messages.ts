@@ -25,6 +25,8 @@ export interface Rows {
   rows: Cell[][];
   /** 続きがあるか。 */
   more: boolean;
+  /** EXPLAIN や PRAGMA の結果で、並べ替えと絞り込みができない。できるなら省く。 */
+  isFixed?: boolean;
 }
 
 export interface Written {

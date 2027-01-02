@@ -1,7 +1,8 @@
 import type { FieldDef } from "pg";
 import type { PostgresConnection } from "../connections.js";
 import type { ResultColumn } from "../messages.js";
-import { type Driver, SHORT_LENGTH, unknownResult } from "./driver.js";
+import { DbError, type Driver, SHORT_LENGTH, unknownResult } from "./driver.js";
+import { isPassingCommand, NO_EFFECT } from "./lasting.js";
 import { type Fetched, fetchRows, toCells } from "./postgres-rows.js";
 import { readTables } from "./postgres-schema.js";
 import { type Query, withSession } from "./postgres-session.js";
@@ -57,7 +58,8 @@ export function createPostgres(connection: PostgresConnection): Driver {
         let result: Fetched;
         // 調べた文字列をそのまま実行し、コメントの読み違いで、ほかの文が動くことを防ぐ
         const text = trimStart(sql, "postgresql");
-        if (/^(?:explain|show)\b/i.test(text)) {
+        const isFixed = /^(?:explain|show)\b/i.test(text);
+        if (isFixed) {
           const { fields, rows } = await query(text, values);
           const wanted = rows.slice(offset, offset + limit + 1);
           result = { fields, rows: toCells(wanted, fields, maxLength) };
@@ -72,6 +74,7 @@ export function createPostgres(connection: PostgresConnection): Driver {
           columns: await readTypes(query, fields),
           rows: rows.slice(0, limit),
           more: rows.length > limit,
+          ...(isFixed ? { isFixed } : {}),
         };
         return rename(page, names);
       }),
@@ -83,6 +86,7 @@ export function createPostgres(connection: PostgresConnection): Driver {
         options,
         async (query, finish) => {
           const { command, rowCount } = await query(sql);
+          if (isPassingCommand(command)) throw new DbError("query", NO_EFFECT);
           // 確定したのに、止めたと伝えることがないようにする
           finish();
           await query("COMMIT").catch(async (error) => {

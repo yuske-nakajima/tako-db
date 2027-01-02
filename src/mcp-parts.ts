@@ -59,7 +59,7 @@ function takeFitting<T>(items: T[], limit = MAX_TEXT): T[] {
 }
 
 /** 件数と、先頭の一部だけにする。結果の表も、まずこれを見せる。 */
-export function toBrief({ columns, rows, more }: Rows) {
+export function toBrief({ columns, rows, more, isFixed }: Rows) {
   return {
     columns,
     rows: takeFitting(
@@ -67,6 +67,7 @@ export function toBrief({ columns, rows, more }: Rows) {
       MAX_BRIEF - JSON.stringify(columns).length,
     ),
     rowCount: more ? `more than ${rows.length}` : rows.length,
+    ...(isFixed ? { isFixed } : {}),
   };
 }
 
