@@ -1,5 +1,5 @@
 import type { View } from "../../messages.js";
-import { cellText } from "../cell.js";
+import { cellText, cutNote } from "../cell.js";
 import type { Grid } from "../grid.js";
 
 export interface SelectedValue {
@@ -8,6 +8,8 @@ export interface SelectedValue {
   text: string;
   /** その行の主キーの値。 */
   key: Record<string, string>;
+  /** 長いので、途中で切れているもの。 */
+  cut?: ("key" | "value")[];
 }
 
 export interface Selection {
@@ -27,6 +29,14 @@ export function readSelection(
   const sorted = sort && columns[sort.column]?.name;
   const row = selected && rows[selected.row];
   const textOf = (index: number) => cellText(row?.[index] ?? null);
+  const isCut = (index: number) => cutNote(row?.[index] ?? null) !== null;
+  const places = key.map((name) =>
+    columns.findIndex((column) => column.name === name),
+  );
+  const cut = [
+    ...(places.some(isCut) ? (["key"] as const) : []),
+    ...(selected && isCut(selected.column) ? (["value"] as const) : []),
+  ];
   return {
     sort:
       sort && sorted ? { column: sorted, descending: sort.descending } : null,
@@ -39,11 +49,9 @@ export function readSelection(
       column: columns[selected.column]?.name ?? "",
       text: textOf(selected.column),
       key: Object.fromEntries(
-        key.map((name) => [
-          name,
-          textOf(columns.findIndex((column) => column.name === name)),
-        ]),
+        key.map((name, index) => [name, textOf(places[index] ?? -1)]),
       ),
+      ...(cut.length > 0 ? { cut } : {}),
     },
   };
 }

@@ -14,9 +14,13 @@ export type { Position };
 export interface GridEvents {
   onSort: (sort: View["sort"]) => void;
   onFilter?: (filters: NonNullable<View["filters"]>) => void;
+  /** 絞り込みの欄に打った。onFilter は、打ち終わるのを待ってから呼ぶ。 */
+  onTyping?: () => void;
   /** 下の端に近づいた。 */
   onMore: () => void;
   onSelect: (position: Position | null) => void;
+  /** 利用者が、値を選んだ。 */
+  onChoose?: () => void;
   /** Enter かダブルクリックで、値を開く。 */
   onOpen: (position: Position) => void;
   onCopy: (position: Position) => void;
@@ -45,7 +49,7 @@ export class Grid {
     this.element.addEventListener("keydown", (event) => this.#key(event));
     this.#body.element.addEventListener("click", ({ target }) => {
       const position = this.#body.locate(target);
-      if (position) this.select(position);
+      if (position) this.#choose(position);
     });
     this.#body.element.addEventListener("dblclick", ({ target }) => {
       const position = this.#body.locate(target);
@@ -131,6 +135,11 @@ export class Grid {
     if (last > this.rows.length - MARGIN * 2) this.events.onMore();
   }
 
+  #choose(position: Position): void {
+    this.select(position);
+    this.events.onChoose?.();
+  }
+
   select(position: Position | null): void {
     this.selected = position;
     if (position) {
@@ -183,9 +192,8 @@ export class Grid {
       row: this.rows.length,
       column: this.columns.length,
     });
-    if (moved) {
-      this.select(moved);
-    } else if (event.key === "Enter" && this.selected)
+    if (moved) this.#choose(moved);
+    else if (event.key === "Enter" && this.selected)
       this.events.onOpen(this.selected);
     else if (
       event.key === "c" &&

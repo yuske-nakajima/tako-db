@@ -1,10 +1,11 @@
 import type { Cell, Rows } from "../../messages.js";
 import { copyCell } from "../cell.js";
-import { button, element } from "../dom.js";
+import { button, copyText, element } from "../dom.js";
 import { Grid, type Position } from "../grid.js";
 import { messages } from "../language.js";
 import { countText } from "./count-text.js";
 import { RowLoader } from "./loader.js";
+import { markOf, type Place, placeOf, selectionOf } from "./reference.js";
 import { reasonOf, request } from "./request.js";
 import { readSelection, type Selection } from "./selection.js";
 import { exportCsv, type ResultSource, readFull } from "./source.js";
@@ -12,6 +13,15 @@ import { ValuePanel } from "./value.js";
 
 /** 指し示しで、読んだ行をそのまま使う時間。 */
 const FRESH_MS = 60_000;
+
+export interface RowsHandlers {
+  /** 利用者が、値を選ぶか、クエリを実行した。 */
+  onChoose: (place: Place, selection: Selection) => void;
+  /** 利用者が、並びを変え始めた。返したものを、読み終えたら呼ぶ。 */
+  onArrange: (place: Place) => Arranged;
+}
+
+type Arranged = (selection: Selection) => void;
 
 /** 表と、その読み込み、絞り込み、コピー、書き出し。 */
 export class ResultPanel {
@@ -27,6 +37,8 @@ export class ResultPanel {
   readonly element: HTMLElement;
   #total: number | null = null;
   #counting = new AbortController();
+  /** 打ちかけの絞り込みを読み終えたら呼ぶ。 */
+  #onFiltered: Arranged | undefined;
   readonly #loader = new RowLoader({
     onStart: () => {
       this.#stop.hidden = false;
@@ -45,15 +57,20 @@ export class ResultPanel {
     },
   });
 
-  constructor(onSelect: () => void) {
+  constructor(private readonly handlers: RowsHandlers) {
     this.grid = new Grid({
-      onSort: (sort) => this.#loader.sort(sort),
-      onFilter: (filters) => this.#loader.filter(filters),
-      onMore: () => this.#loader.next(this.grid.rows.length),
-      onSelect: () => {
-        this.#value.hide();
-        onSelect();
+      onSort: (sort) => void this.#arrange(() => this.#loader.sort(sort)),
+      onTyping: () => {
+        this.#onFiltered = this.#watch();
       },
+      onFilter: (filters) => {
+        const onRead = this.#onFiltered;
+        this.#onFiltered = undefined;
+        void this.#arrange(() => this.#loader.filter(filters), onRead);
+      },
+      onMore: () => this.#loader.next(this.grid.rows.length),
+      onSelect: () => this.#value.hide(),
+      onChoose: () => this.choose(),
       onOpen: (position) =>
         void this.#value
           .open(this.grid.columns[position.column]?.name ?? "", () =>
@@ -73,6 +90,7 @@ export class ResultPanel {
       button(messages.copy, () => {
         if (this.grid.selected) void this.#copy(this.grid.selected);
       }),
+      button(messages.copyMark, () => void this.#copyMark()),
       button(messages.saveCsv, () => void this.#export()),
     );
     this.element = element(
@@ -91,7 +109,25 @@ export class ResultPanel {
     );
   }
 
-  /** 聞くときに添える、選んだ値と並び。 */
+  #watch(): Arranged | undefined {
+    const { source } = this.#loader;
+    return source ? this.handlers.onArrange(placeOf(source)) : undefined;
+  }
+
+  async #arrange(
+    read: () => Promise<boolean>,
+    onRead = this.#watch(),
+  ): Promise<void> {
+    if (await read()) onRead?.(this.selection);
+  }
+
+  /** 選んだ値と並びを、チャットに添える。 */
+  choose(): void {
+    const { source } = this.#loader;
+    if (source) this.handlers.onChoose(placeOf(source), this.selection);
+  }
+
+  /** 選んだ値と並び。 */
   get selection(): Selection {
     return readSelection(
       this.grid,
@@ -108,6 +144,7 @@ export class ResultPanel {
   }
 
   #empty(): void {
+    this.#onFiltered = undefined;
     this.grid.setRows([]);
     this.grid.setColumns([], [], {});
   }
@@ -186,6 +223,15 @@ export class ResultPanel {
     } catch (error) {
       this.#status.textContent = reasonOf(error);
     }
+  }
+
+  async #copyMark(): Promise<void> {
+    const { source } = this.#loader;
+    if (!source) return;
+    const isCopied = await copyText(
+      markOf(selectionOf(placeOf(source), this.selection)),
+    );
+    this.#status.textContent = isCopied ? messages.copied : messages.notCopied;
   }
 
   async #export(): Promise<void> {

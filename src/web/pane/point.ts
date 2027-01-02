@@ -37,8 +37,20 @@ async function openTable(
   const { connection, schema, table, column, row } = target;
   // 列だけなら、型やキーの見える構造を開く
   const tab = row === undefined && column !== undefined ? "structure" : "data";
+  const before = app.location;
   for (const place of schema === undefined ? [null, "public"] : [schema]) {
-    const change = { connection, schema: place, table, tab } as const;
+    const change = {
+      connection,
+      schema: place,
+      table,
+      tab,
+      // 利用者が開いている場所を指しても、利用者が選んだままにする
+      pointed:
+        before.pointed ||
+        before.connection !== connection ||
+        before.schema !== place ||
+        before.table !== table,
+    } as const;
     if (await app.open(change, true))
       return tab === "data"
         ? findCell(app.data, target)
@@ -65,7 +77,9 @@ async function open(app: App, target: Target): Promise<HTMLElement | null> {
   if (sql !== null) {
     // ツールの許可を通っていない SQL を、指し示しで実行させない
     if (!hasRun) return null;
-    if (!(await app.open({ connection, tab: "query" }))) return null;
+    const isSame = app.location.connection === connection;
+    const moved = isSame ? {} : { schema: null, table: null, pointed: true };
+    if (!(await app.open({ connection, tab: "query", ...moved }))) return null;
     if (app.location.connection !== connection) return null;
     const { query } = app;
     const isShown = query.sql === sql && query.result.isFresh(lastAt);

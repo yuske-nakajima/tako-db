@@ -9,6 +9,8 @@ interface HeadEvents {
   /** 省くと、並べ替えられない。 */
   onSort?: ((sort: View["sort"]) => void) | undefined;
   onFilter?: ((filters: NonNullable<View["filters"]>) => void) | undefined;
+  /** 絞り込みの欄に打った。onFilter は、打ち終わるのを待ってから呼ぶ。 */
+  onTyping?: (() => void) | undefined;
   onResize: (index: number, change: number) => void;
 }
 
@@ -44,7 +46,7 @@ export function createHead(
   columns: ResultColumn[],
   view: View,
   isFiltering: boolean,
-  { onSort, onFilter, onResize }: HeadEvents,
+  { onSort, onFilter, onTyping, onResize }: HeadEvents,
 ): HTMLDivElement {
   const inputs = columns.map(({ name }, index) => {
     const input = element("input");
@@ -69,6 +71,7 @@ export function createHead(
   for (const input of inputs) {
     input.addEventListener("input", (event) => {
       clearTimeout(timer);
+      onTyping?.();
       if (!(event as InputEvent).isComposing)
         timer = setTimeout(apply, TYPING_MS);
     });

@@ -2,11 +2,10 @@ import { setTakoLocation } from "@yuske-nakajima/tako-plugin-kit";
 import type { Schema, Table } from "../../messages.js";
 import { element, need } from "../dom.js";
 import { messages } from "../language.js";
-import { Ask } from "./ask.js";
 import { DataPanel } from "./data.js";
 import { Diagram } from "./diagram.js";
 import { editConnection } from "./form.js";
-import { KnownConnections } from "./known.js";
+import { isSameDatabase, KnownConnections } from "./known.js";
 import {
   type Location,
   moveLocation,
@@ -14,30 +13,39 @@ import {
   type Tab,
   writeLocation,
 } from "./location.js";
-import { placeOf } from "./place.js";
 import { QueryPanel } from "./query.js";
+import type { Place } from "./reference.js";
 import { readSchema, reasonOf } from "./request.js";
 import { createStructure, findTable } from "./structure.js";
 import { TableList } from "./tables.js";
 import { Toolbar } from "./toolbar.js";
+import { Viewing } from "./viewing.js";
 
 /** 接続、テーブル、見せ方を選び、それぞれの部品をつなぐ。 */
 export class App {
   readonly #notice = need("notice");
   readonly #content = need("content");
-  readonly #ask = new Ask(() => placeOf(this));
+  readonly #viewing = new Viewing(this);
   readonly #list = new TableList((table) => void this.pick(table));
-  readonly data = new DataPanel(() => this.#ask.update());
-  readonly query = new QueryPanel(() => this.#ask.update());
+  readonly data: DataPanel = new DataPanel(this.#viewing.handlers);
+  readonly query: QueryPanel = new QueryPanel(this.#viewing.handlers);
   readonly #diagram = new Diagram({
     onPick: (table) => void this.pick(table),
-    onAll: () => void this.open({ table: null }),
+    onAll: () => {
+      void this.open({ table: null, pointed: false });
+      this.#viewing.chooseTable();
+    },
   });
   readonly #toolbar = new Toolbar({
     onConnect: (name) =>
-      void this.open({ connection: name, schema: null, table: null }),
+      void this.open({
+        connection: name,
+        schema: null,
+        table: null,
+        pointed: false,
+      }),
     onTab: (tab) => void this.open({ tab }),
-    onRefresh: () => void this.refresh(),
+    onRefresh: () => void this.refresh().then(() => this.#viewing.rearrange()),
     onEdit: (isNew) => void this.#edit(isNew),
   });
   readonly known = new KnownConnections();
@@ -78,11 +86,14 @@ export class App {
 
   pick(table: Table): Promise<boolean> {
     const { tab } = this.location;
-    return this.open({
+    const opened = this.open({
       schema: table.schema,
       table: table.name,
       tab: tab === "query" ? "data" : tab,
+      pointed: false,
     });
+    this.#viewing.chooseTable();
+    return opened;
   }
 
   /**
@@ -95,7 +106,10 @@ export class App {
     this.#reading = new AbortController();
     const { signal } = this.#reading;
     const wanted = moveLocation(this.location, change, this.known.names);
+    const isSame = wanted.connection === this.location.connection;
     this.location = wanted;
+    // 構造を読む間に、前の接続の場所を送らせない
+    if (!isSame && !wanted.pointed) this.#viewing.clear();
     this.#notice.hidden = true;
     this.#toolbar.show(this.known.items, wanted.connection, wanted.tab);
     this.query.reset(wanted.connection);
@@ -117,16 +131,15 @@ export class App {
         this.#list.show(schema);
       }
       this.#list.select(this.table);
+      this.#viewing.follow();
       if (!replace || change.connection !== undefined)
-        setTakoLocation(writeLocation(wanted), { replace });
+        setTakoLocation(writeLocation(this.location), { replace });
       return await this.#show(wanted.tab, turn);
     } catch (error) {
       if (turn !== this.#turn) return false;
       this.#content.replaceChildren();
       this.fail(error);
       return false;
-    } finally {
-      if (turn === this.#turn) this.#ask.update();
     }
   }
 
@@ -164,6 +177,29 @@ export class App {
     return isRead && turn === this.#turn;
   }
 
+  /** 添えた場所が、読んだ構造にあるか。 */
+  has(place: Place): boolean {
+    return (
+      !("table" in place) ||
+      findTable(this.#schema, { schema: place.schema, table: place.table }) !==
+        null
+    );
+  }
+
+  /** Claude が開いたテーブルでも、利用者が中を選んだら、利用者が開いた場所にする。 */
+  adopt(place: Place): void {
+    const { connection, schema, table, pointed } = this.location;
+    if (!pointed || !("table" in place)) return;
+    if (
+      place.connection !== connection ||
+      place.schema !== schema ||
+      place.table !== table
+    )
+      return;
+    this.location = { ...this.location, pointed: false };
+    setTakoLocation(writeLocation(this.location), { replace: true });
+  }
+
   /** lastAt より前に読んだ構造と行を、次に開くときに読み直す。 */
   forget(lastAt: number): void {
     if (this.#schemaAt <= lastAt) this.#loaded = undefined;
@@ -172,28 +208,45 @@ export class App {
 
   /** 構造と行を読み直す。 */
   async refresh(): Promise<void> {
+    const { connection } = this.location;
+    const current = this.known.find(connection);
     try {
       await this.known.read();
     } catch (error) {
       this.fail(error);
       return;
     }
+    if (!isSameDatabase(current, this.known.find(connection)))
+      this.#forgetAll();
     this.#loaded = undefined;
     await this.open({}, true);
+  }
+
+  /** 同じ名前のまま別のデータベースに変わったので、前の結果と、添えたものを残さない。 */
+  #forgetAll(): void {
+    this.query.reset(null);
+    this.#viewing.clear();
   }
 
   async #edit(isNew: boolean): Promise<void> {
     const current = isNew ? null : this.known.find(this.location.connection);
     const name = await editConnection(current);
     if (name === undefined) return;
-    await this.known.read().catch((error) => this.fail(error));
-    // 同じ名前のまま、別のデータベースに変わっていることがある
-    this.query.reset(null);
+    const isRead = await this.known.read().then(
+      () => true,
+      (error) => {
+        this.fail(error);
+        return false;
+      },
+    );
+    const isSame = isSameDatabase(current, this.known.find(name));
+    if (!isRead || !isSame) this.#forgetAll();
     this.#loaded = undefined;
     await this.open(
       current && name === current.name
         ? { connection: name }
-        : { connection: name, schema: null, table: null },
+        : { connection: name, schema: null, table: null, pointed: false },
     );
+    this.#viewing.rearrange();
   }
 }
